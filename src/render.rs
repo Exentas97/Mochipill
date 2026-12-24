@@ -24,10 +24,11 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
     IDWriteTextLayout1, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_LIGHT,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -45,6 +46,7 @@ use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{accent, track_time, Art, Battery, Media, Model, Service, View};
 use crate::motion::{CLEARED, UPDATE, VOLUME};
+use crate::settings::ClockStyle;
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -118,10 +120,14 @@ pub struct Frame<'a> {
     pub pointer: Option<(f32, f32)>,
 }
 
+type Face = (PCWSTR, DWRITE_FONT_WEIGHT);
+
 #[derive(Default)]
 struct Wording {
     text: String,
     old: String,
+    face: Option<Face>,
+    old_face: Option<Face>,
     since: f64,
 }
 
@@ -159,6 +165,8 @@ pub struct Renderer {
     now: f64,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
+    // instead of the usual font, while drawing the clock
+    face: Cell<Option<Face>>,
     scale: f32,
 }
 
@@ -274,6 +282,7 @@ impl Renderer {
                 now: 0.0,
                 title_scroll: Cell::new(0.0),
                 title_overflow: Cell::new(0.0),
+                face: Cell::new(None),
                 scale: dpi as f32 / 96.0,
             })
         }
@@ -623,10 +632,13 @@ impl Renderer {
                 .battery
                 .map_or(String::new(), |b| format!("{}%", b.percent)),
         ];
-        for (wording, text) in self.wording.iter_mut().zip(words) {
-            if wording.text == text {
+        let clock = clock_face(f.model.settings.clock_style);
+        for (i, (wording, text)) in self.wording.iter_mut().zip(words).enumerate() {
+            let face = clock.filter(|_| i == 0);
+            if wording.text == text && wording.face == face {
                 continue;
             }
+            wording.old_face = std::mem::replace(&mut wording.face, face);
             wording.old = std::mem::replace(&mut wording.text, text);
             wording.since = if wording.old.is_empty() {
                 f64::NEG_INFINITY
@@ -637,11 +649,11 @@ impl Renderer {
     }
 
     // the text this one is taking over from
-    fn replaced(&self, text: &str) -> Option<(&str, f32)> {
+    fn replaced(&self, text: &str) -> Option<(&Wording, f32)> {
         self.wording
             .iter()
             .find(|w| w.text == text && self.now - w.since < WORDING_FADE)
-            .map(|w| (w.old.as_str(), ((self.now - w.since) / WORDING_FADE) as f32))
+            .map(|w| (w, ((self.now - w.since) / WORDING_FADE) as f32))
     }
 
     fn fade(&self, now: f64) -> f32 {
@@ -677,10 +689,14 @@ impl Renderer {
             || (self.carries(f, View::Clock, View::Player) && f.model.seen_media().is_some());
         let time = if carried { "" } else { f.time };
         let Some(battery) = f.model.battery else {
-            return self.text(time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
+            return self.in_clock_face(f, || {
+                self.text(time, p, 14.0, BOLD, CENTER, WHITE, f.opacity)
+            });
         };
         let inner = inset(p, 17.0);
-        self.text(time, inner, 14.0, BOLD, LEFT, WHITE, f.opacity)?;
+        self.in_clock_face(f, || {
+            self.text(time, inner, 14.0, BOLD, LEFT, WHITE, f.opacity)
+        })?;
         let tint = match (battery.plugged_in, battery.is_low()) {
             (true, _) => GREEN,
             (_, true) => RED,
@@ -690,11 +706,18 @@ impl Renderer {
         self.text(&label, inner, 13.0, BOLD, RIGHT, tint, f.opacity)
     }
 
+    fn in_clock_face<T>(&self, f: &Frame, draw: impl FnOnce() -> T) -> T {
+        self.face.set(clock_face(f.model.settings.clock_style));
+        let drawn = draw();
+        self.face.set(None);
+        drawn
+    }
+
     // where the clock pill draws the time
     fn clock_time(&self, f: &Frame) -> Result<Rect> {
         let battery = f.model.battery.is_some();
         let p = layout::target(View::Clock, f.model.clock_width());
-        let w = self.text_width(f.time, 14.0)?;
+        let w = self.in_clock_face(f, || self.text_width(f.time, 14.0))?;
         let x = if battery {
             p.x + 17.0
         } else {
@@ -1093,13 +1116,10 @@ impl Renderer {
         let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
         if self.carries(f, View::Clock, View::Dashboard) {
             let small = self.clock_time(f)?;
-            self.carried(
-                f.time,
-                (small, 14.0),
-                (time, big_time(f)),
-                self.grown(f),
-                f.opacity,
-            )?;
+            self.in_clock_face(f, || {
+                let big = (time, big_time(f));
+                self.carried(f.time, (small, 14.0), big, self.grown(f), f.opacity)
+            })?;
         }
         self.fitted(f, p, |f| self.dashboard_parts(f, p))
     }
@@ -1110,7 +1130,10 @@ impl Renderer {
             let t = part(TITLE);
             let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
             let time = slid(time, 14.0 * (1.0 - t));
-            self.text(f.time, time, big_time(f), BOLD, LEFT, WHITE, f.opacity * t)?;
+            self.in_clock_face(f, || {
+                let size = big_time(f);
+                self.text(f.time, time, size, BOLD, LEFT, WHITE, f.opacity * t)
+            })?;
         }
         let t = part(SECOND);
         let date = Rect::new(p.x + 25.0, p.y + 66.0 - 8.0 * (1.0 - t), 184.0, 20.0);
@@ -1146,7 +1169,7 @@ impl Renderer {
             return Ok(());
         };
         // the time takes the place of the sound bars while paused
-        let time_width = self.text_width(f.time, TIME)? + 2.0;
+        let time_width = self.in_clock_face(f, || self.text_width(f.time, TIME))? + 2.0;
         let corner = Rect::new(p.x + 352.0 - time_width, p.y + 31.0, time_width, 20.0);
         let mut at = player_title(p);
         at.w += (corner.x - 14.0 - at.x - at.w).min(0.0) * f.paused;
@@ -1189,12 +1212,16 @@ impl Renderer {
         if time_carried {
             let t = self.grown(f);
             let seen = seen * (1.0 + (GREY[3] - 1.0) * t);
-            self.carried(f.time, (small_time, 14.0), (corner, TIME), t, seen)?;
+            self.in_clock_face(f, || {
+                self.carried(f.time, (small_time, 14.0), (corner, TIME), t, seen)
+            })?;
         } else if f.paused > 0.0 {
             let seen = seen * arrive(f.open, LAST.0, LAST.1);
             let seen = seen * ease((f.width / p.w - 0.65) / 0.3);
             let corner = slid(corner, (f.width - p.w) / 2.0);
-            self.text(f.time, corner, TIME, BOLD, LEFT, GREY, seen)?;
+            self.in_clock_face(f, || {
+                self.text(f.time, corner, TIME, BOLD, LEFT, GREY, seen)
+            })?;
         }
         self.fitted(f, p, |f| self.player_controls(f, media, p))
     }
@@ -1466,7 +1493,7 @@ impl Renderer {
         tint: Color,
         opacity: f32,
     ) -> Result<()> {
-        let font = self.font(size);
+        let (font, weight) = self.face.get().unwrap_or((self.font(size), weight));
         self.write(font, text, r, size, weight, align, tint, opacity)
     }
 
@@ -1485,13 +1512,19 @@ impl Renderer {
         if opacity <= 0.0 {
             return Ok(());
         }
-        let Some((old, t)) = self.replaced(text) else {
+        let Some((wording, t)) = self.replaced(text) else {
             let line = self.line(font, text, r.w, r.h, size, weight, align)?;
             return self.write_line(&line, r, size, align, tint, opacity);
         };
-        let same = unchanged(old, text);
-        let part = |text: &str, still: bool, y: f32, opacity: f32| -> Result<()> {
-            let line = self.line(font, text, r.w, r.h, size, weight, align)?;
+        let old = wording.old.as_str();
+        let mut same = unchanged(old, text);
+        let mut old_face = (font, weight);
+        if wording.face != wording.old_face {
+            same.fill(false);
+            old_face = wording.old_face.unwrap_or((self.font(size), BOLD));
+        }
+        let part = |text: &str, face: Face, still: bool, y: f32, opacity: f32| -> Result<()> {
+            let line = self.line(face.0, text, r.w, r.h, size, face.1, align)?;
             let clear = self.brush([0.0; 4], 0.0)?;
             for (i, _) in same.iter().enumerate().filter(|(_, s)| **s != still) {
                 let range = DWRITE_TEXT_RANGE {
@@ -1506,10 +1539,22 @@ impl Renderer {
         let move_by = size * 0.4;
         let (gone, here) = (ease(t / 0.45), arrive(t, 0.3, 1.0));
         if same.contains(&true) {
-            part(text, true, 0.0, opacity)?;
+            part(text, (font, weight), true, 0.0, opacity)?;
         }
-        part(old, false, -move_by * gone, opacity * (1.0 - gone))?;
-        part(text, false, move_by * (1.0 - here), opacity * here)
+        part(
+            old,
+            old_face,
+            false,
+            -move_by * gone,
+            opacity * (1.0 - gone),
+        )?;
+        part(
+            text,
+            (font, weight),
+            false,
+            move_by * (1.0 - here),
+            opacity * here,
+        )
     }
 
     fn write_line(
@@ -1597,7 +1642,8 @@ impl Renderer {
     }
 
     fn text_width(&self, text: &str, size: f32) -> Result<f32> {
-        text_width(&self.line(self.font(size), text, 1000.0, 100.0, size, BOLD, LEFT)?)
+        let (font, weight) = self.face.get().unwrap_or((self.font(size), BOLD));
+        text_width(&self.line(font, text, 1000.0, 100.0, size, weight, LEFT)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1765,8 +1811,21 @@ fn charge_tint(battery: Battery) -> Color {
     }
 }
 
+fn clock_face(style: ClockStyle) -> Option<Face> {
+    match style {
+        ClockStyle::Bold => None,
+        ClockStyle::Light => Some((w!("Segoe UI"), DWRITE_FONT_WEIGHT_LIGHT)),
+        ClockStyle::Technical => Some((w!("Bahnschrift"), BOLD)),
+        ClockStyle::Mono => Some((w!("Consolas"), BOLD)),
+        ClockStyle::Serif => Some((w!("Cambria"), BOLD)),
+    }
+}
+
 fn big_time(f: &Frame) -> f32 {
-    if f.model.settings.seconds {
+    let mono = f.model.settings.clock_style == ClockStyle::Mono;
+    if f.model.settings.seconds && mono {
+        27.0
+    } else if f.model.settings.seconds {
         30.0
     } else {
         38.0

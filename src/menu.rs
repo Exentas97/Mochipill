@@ -33,6 +33,8 @@ impl Menu {
         menu.choices(clock, settings, |s| &mut s.hours)?;
         menu.line(clock)?;
         menu.switch(clock, "Seconds", settings, |s| &mut s.seconds)?;
+        menu.line(clock)?;
+        menu.choices(clock, settings, |s| &mut s.clock_style)?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)

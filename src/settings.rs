@@ -31,6 +31,26 @@ impl Choice for Hours {
     ];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClockStyle {
+    #[default]
+    Bold,
+    Light,
+    Technical,
+    Mono,
+    Serif,
+}
+
+impl Choice for ClockStyle {
+    const ALL: &'static [(Self, &'static str, &'static str)] = &[
+        (Self::Bold, "bold", "Bold"),
+        (Self::Light, "light", "Light"),
+        (Self::Technical, "technical", "Technical"),
+        (Self::Mono, "mono", "Mono"),
+        (Self::Serif, "serif", "Serif"),
+    ];
+}
+
 impl Choice for bool {
     const ALL: &'static [(Self, &'static str, &'static str)] =
         &[(true, "yes", "On"), (false, "no", "Off")];
@@ -40,6 +60,7 @@ impl Choice for bool {
 pub struct Settings {
     pub hours: Hours,
     pub seconds: bool,
+    pub clock_style: ClockStyle,
 }
 
 fn read<T: Choice>(value: &str, into: &mut T) {
@@ -56,6 +77,7 @@ impl Settings {
             match key.trim() {
                 "hours" => read(value, &mut s.hours),
                 "seconds" => read(value, &mut s.seconds),
+                "clock style" => read(value, &mut s.clock_style),
                 _ => {}
             }
         }
@@ -63,9 +85,12 @@ impl Settings {
     }
 
     fn text(&self) -> String {
-        [("hours", self.hours.key()), ("seconds", self.seconds.key())]
-            .map(|(key, value)| format!("{key} = {value}\n"))
-            .concat()
+        let mut text = String::new();
+        let mut line = |key: &str, value: &str| text += &format!("{key} = {value}\n");
+        line("hours", self.hours.key());
+        line("seconds", self.seconds.key());
+        line("clock style", self.clock_style.key());
+        text
     }
 
     pub fn load() -> Self {
@@ -96,6 +121,7 @@ mod tests {
         let s = Settings {
             hours: Hours::TwentyFour,
             seconds: true,
+            clock_style: ClockStyle::Serif,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());
