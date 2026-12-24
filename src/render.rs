@@ -81,6 +81,10 @@ pub struct Frame<'a> {
     pub height: f32,
     /// Opacity of the contents, which fade in after the view changes.
     pub opacity: f32,
+    /// The cover and sound bars move between views, so they are placed separately.
+    pub cover: Rect,
+    pub bars: Rect,
+    pub art_opacity: f32,
     pub now: f64,
     /// Current loudness, 0.0 to 1.0.
     pub level: f32,
@@ -294,16 +298,17 @@ impl Renderer {
 
     /// Light from the cover, spreading into the black around it.
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        let (Some(cover), Some([r, g, b])) = (layout::cover(f.view), self.accent()) else {
+        let Some([r, g, b]) = self.accent().filter(|_| f.art_opacity > 0.0) else {
             return Ok(());
         };
-        let (rx, ry, strength) = match f.view {
-            View::Player => (250.0, 190.0, 1.0),
-            _ => (90.0, 60.0, 0.55),
-        };
+        // 0 for the small cover in the pill, 1 for the large one in the player.
+        let grown = ((f.cover.w - 24.0) / 42.0).clamp(0.0, 1.0);
+        let between = |small: f32, large: f32| small + (large - small) * grown;
+        let (rx, ry) = (between(90.0, 250.0), between(60.0, 190.0));
+        let strength = between(0.55, 1.0);
         let stop = |position: f32, alpha: f32| D2D1_GRADIENT_STOP {
             position,
-            color: color([r, g, b, alpha * strength], f.opacity),
+            color: color([r, g, b, alpha * strength], f.art_opacity),
         };
         unsafe {
             let stops = self.d2d_target.CreateGradientStopCollection(
@@ -318,7 +323,7 @@ impl Renderer {
             )?;
             let brush = self.d2d_target.CreateRadialGradientBrush(
                 &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-                    center: point(cover.center_x(), cover.y + cover.h * 0.4),
+                    center: point(f.cover.center_x(), f.cover.y + f.cover.h * 0.4),
                     gradientOriginOffset: point(0.0, 0.0),
                     radiusX: rx,
                     radiusY: ry,
@@ -338,15 +343,13 @@ impl Renderer {
 
     /// The cover and the sound bars.
     fn artwork(&self, f: &Frame) -> Result<()> {
-        let (Some(media), Some(cover), Some(bars)) =
-            (&f.model.media, layout::cover(f.view), layout::bars(f.view))
-        else {
+        let Some(media) = f.model.media.as_ref().filter(|_| f.art_opacity > 0.0) else {
             return Ok(());
         };
         // Corners grow with the picture: 7 px in the pill, 15 px in the player.
-        let radius = 7.0 + (cover.w - 24.0) * 8.0 / 42.0;
-        self.cover(cover, radius, f.opacity)?;
-        self.bars(f, media, bars)
+        let radius = 7.0 + (f.cover.w - 24.0) * 8.0 / 42.0;
+        self.cover(f.cover, radius, f.art_opacity)?;
+        self.bars(f, media)
     }
 
     fn clock(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -564,12 +567,13 @@ impl Renderer {
     }
 
     /// Sound bars that follow the real output level.
-    fn bars(&self, f: &Frame, media: &Media, r: Rect) -> Result<()> {
+    fn bars(&self, f: &Frame, media: &Media) -> Result<()> {
         const COUNT: usize = 5;
         let tint = match self.accent() {
             Some([r, g, b]) => [r, g, b, 1.0],
             None => WHITE,
         };
+        let r = f.bars;
         let step = r.w / (COUNT as f32 - 0.5);
         let width = step / 2.0;
         // Loudness is perceived roughly as the square root of the peak level.
@@ -580,7 +584,7 @@ impl Renderer {
             let h = (r.h * level * wave).clamp(width, r.h);
             let x = r.x + i as f32 * step;
             let bar = Rect::new(x, r.y + (r.h - h) / 2.0, width, h);
-            self.fill(bar, width / 2.0, tint, f.opacity)?;
+            self.fill(bar, width / 2.0, tint, f.art_opacity)?;
         }
         Ok(())
     }

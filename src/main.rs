@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use island::anim::Spring;
+use island::anim::{RectSpring, Spring};
 use island::audio::{self, AudioState};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
@@ -135,6 +135,9 @@ struct App {
     width: Spring,
     height: Spring,
     opacity: Spring,
+    cover: RectSpring,
+    bars: RectSpring,
+    art_opacity: Spring,
     shown: View,
     time: String,
     date: String,
@@ -165,6 +168,9 @@ impl App {
             width: Spring::fluid(w),
             height: Spring::fluid(h),
             opacity: Spring::smooth(1.0),
+            cover: RectSpring::new(layout::pill(0.0, 0.0)),
+            bars: RectSpring::new(layout::pill(0.0, 0.0)),
+            art_opacity: Spring::smooth(0.0),
             shown: View::Clock,
             time: String::new(),
             date: String::new(),
@@ -286,11 +292,19 @@ impl App {
         if view != self.shown {
             self.shown = view;
             self.opacity.value = 0.0;
+            self.place_artwork(view);
         }
         let (w, h) = layout::size(view, self.model.battery.is_some());
         (self.width.target, self.height.target) = (w, h);
-        let springs = [&mut self.width, &mut self.height, &mut self.opacity];
-        let mut moving = false;
+        let mut moving = !self.cover.settled() || !self.bars.settled();
+        self.cover.step(dt);
+        self.bars.step(dt);
+        let springs = [
+            &mut self.width,
+            &mut self.height,
+            &mut self.opacity,
+            &mut self.art_opacity,
+        ];
         for spring in springs {
             moving |= !spring.settled();
             spring.step(dt);
@@ -311,6 +325,22 @@ impl App {
         })
     }
 
+    /// Moves the cover and sound bars to their place in `view`. They glide from
+    /// one view to the next, and only fade if the other view does not show them.
+    fn place_artwork(&mut self, view: View) {
+        let (Some(cover), Some(bars)) = (layout::cover(view), layout::bars(view)) else {
+            self.art_opacity.target = 0.0;
+            return;
+        };
+        if self.art_opacity.target == 0.0 {
+            self.cover = RectSpring::new(cover);
+            self.bars = RectSpring::new(bars);
+            self.art_opacity.target = 1.0;
+        }
+        self.cover.aim(cover);
+        self.bars.aim(bars);
+    }
+
     fn present(&mut self, pointer: Option<(f32, f32)>, now: f64) -> Result<()> {
         self.renderer.draw(&Frame {
             model: &self.model,
@@ -318,6 +348,9 @@ impl App {
             width: self.width.value,
             height: self.height.value,
             opacity: self.opacity.value,
+            cover: self.cover.rect(),
+            bars: self.bars.rect(),
+            art_opacity: self.art_opacity.value,
             now,
             level: self.audio.peak(),
             time: &self.time,

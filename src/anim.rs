@@ -1,5 +1,7 @@
 //! Spring animation used for every size and opacity change.
 
+use crate::layout::Rect;
+
 const STEP: f32 = 1.0 / 240.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -53,9 +55,59 @@ impl Spring {
     }
 }
 
+/// A rectangle that glides to a new place and size.
+#[derive(Clone, Copy, Debug)]
+pub struct RectSpring([Spring; 4]);
+
+impl RectSpring {
+    pub fn new(r: Rect) -> Self {
+        Self([r.x, r.y, r.w, r.h].map(Spring::fluid))
+    }
+
+    pub fn aim(&mut self, r: Rect) {
+        for (spring, target) in self.0.iter_mut().zip([r.x, r.y, r.w, r.h]) {
+            spring.target = target;
+        }
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        for spring in &mut self.0 {
+            spring.step(dt);
+        }
+    }
+
+    pub fn settled(&self) -> bool {
+        self.0.iter().all(Spring::settled)
+    }
+
+    pub fn rect(&self) -> Rect {
+        let [x, y, w, h] = self.0.map(|s| s.value);
+        Rect::new(x, y, w, h)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rect_glides_from_one_place_to_another() {
+        let (from, to) = (
+            Rect::new(0.0, 0.0, 24.0, 24.0),
+            Rect::new(20.0, 10.0, 66.0, 66.0),
+        );
+        let mut r = RectSpring::new(from);
+        assert!(r.settled());
+        r.aim(to);
+        r.step(0.05);
+        let part = r.rect();
+        assert!(part.w > from.w && part.w < to.w, "moves rather than jumps");
+        for _ in 0..180 {
+            r.step(1.0 / 60.0);
+        }
+        assert!(r.settled());
+        assert_eq!(r.rect(), to);
+    }
 
     #[test]
     fn settles_exactly_on_target() {

@@ -79,6 +79,13 @@ fn main() -> Result<()> {
             width,
             height,
             opacity: 1.0,
+            cover: layout::cover(view).unwrap_or(layout::pill(0.0, 0.0)),
+            bars: layout::bars(view).unwrap_or(layout::pill(0.0, 0.0)),
+            art_opacity: if layout::cover(view).is_some() {
+                1.0
+            } else {
+                0.0
+            },
             now: 0.4,
             level: 0.7,
             time: "9:41 PM",
