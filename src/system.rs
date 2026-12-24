@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{FILETIME, HWND, RECT};
 use windows::Win32::Globalization::{
     GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
@@ -9,6 +9,7 @@ use windows::Win32::Globalization::{
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -18,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
 
-use crate::model::Battery;
+use crate::model::{Battery, Drive};
 use crate::settings::Hours;
 
 pub fn now() -> f64 {
@@ -92,6 +93,28 @@ pub fn memory_load() -> f32 {
         Ok(()) => s.dwMemoryLoad as f32 / 100.0,
         Err(_) => 0.0,
     }
+}
+
+// the windows drive and the next one
+pub fn drives() -> [Option<Drive>; 2] {
+    const FIXED: u32 = 3;
+    let present = unsafe { GetLogicalDrives() };
+    let mut found = ('A'..='Z')
+        .enumerate()
+        .filter(|(i, _)| present & (1 << i) != 0)
+        .filter_map(|(_, letter)| {
+            let root = HSTRING::from(format!("{letter}:\\"));
+            let (mut free, mut total) = (0, 0);
+            unsafe {
+                if GetDriveTypeW(&root) != FIXED {
+                    return None;
+                }
+                GetDiskFreeSpaceExW(&root, None, Some(&mut total), Some(&mut free)).ok()?;
+            }
+            let used = 1.0 - free as f32 / total.max(1) as f32;
+            Some(Drive { letter, used, free })
+        });
+    [found.next(), found.next()]
 }
 
 #[derive(Default)]

@@ -30,6 +30,7 @@ pub enum View {
     Update,
     Dashboard,
     Player,
+    System,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -96,9 +97,28 @@ impl Battery {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drive {
+    pub letter: char,
+    pub used: f32,
+    // in bytes
+    pub free: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stats {
     pub cpu: f32,
     pub memory: f32,
+    pub drives: [Option<Drive>; 2],
+}
+
+pub const SHARES: usize = 4;
+
+impl Stats {
+    // everything that is drawn as a bar
+    pub fn shares(&self) -> [f32; SHARES] {
+        let [first, second] = self.drives.map(|d| d.map_or(0.0, |d| d.used));
+        [self.cpu, self.memory, first, second]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +176,7 @@ pub struct Model {
     pointer_inside: bool,
     pointer_changed_at: f64,
     expanded: bool,
+    page: Option<View>,
     held: bool,
 }
 
@@ -278,6 +299,7 @@ impl Model {
             self.expanded = true;
         } else if !self.pointer_inside && rested >= HOVER_OUT {
             self.expanded = false;
+            self.page = None;
         }
         if self.notice.is_some_and(|(_, until)| now >= until) {
             self.notice = None;
@@ -288,6 +310,23 @@ impl Model {
         let battery = if self.battery.is_some() { 40.0 } else { 0.0 };
         let seconds = if self.settings.seconds { 18.0 } else { 0.0 };
         layout::CLOCK + battery + seconds
+    }
+
+    pub fn pages(&self) -> Vec<View> {
+        let player = self.media.is_some().then_some(View::Player);
+        player
+            .into_iter()
+            .chain([View::Dashboard, View::System])
+            .collect()
+    }
+
+    pub fn turn_to(&mut self, page: View) {
+        self.page = Some(page);
+    }
+
+    fn open_page(&self) -> View {
+        let pages = self.pages();
+        self.page.filter(|p| pages.contains(p)).unwrap_or(pages[0])
     }
 
     pub fn is_playing(&self) -> bool {
@@ -304,8 +343,7 @@ impl Model {
             return self.notice.map_or(View::Update, |(view, _)| view);
         }
         match (self.expanded, &self.notice) {
-            (true, _) if self.media.is_some() => View::Player,
-            (true, _) => View::Dashboard,
+            (true, _) => self.open_page(),
             (false, Some((View::Song, _))) if !self.is_playing() => View::Clock,
             (false, Some((view, _))) => *view,
             (false, None) if self.is_playing() => View::Media,
@@ -610,5 +648,23 @@ mod tests {
         assert_eq!(m.view(), View::Media);
         m.set_media(named("Three", false), 10.0);
         assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn pages_last_until_it_closes() {
+        let mut m = Model::default();
+        m.expand();
+        assert_eq!(m.view(), View::Dashboard);
+        m.turn_to(View::System);
+        assert_eq!(m.view(), View::System);
+        m.set_media(song(true), 0.0);
+        assert_eq!(m.view(), View::System, "stays where you were");
+        m.turn_to(View::Player);
+        m.set_media(None, 1.0);
+        assert_eq!(m.view(), View::Dashboard, "nothing left to play");
+        m.turn_to(View::System);
+        m.tick(100.0);
+        m.expand();
+        assert_eq!(m.view(), View::Dashboard);
     }
 }

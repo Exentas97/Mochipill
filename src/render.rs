@@ -44,8 +44,8 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Battery, Media, Model, Service, View};
-use crate::motion::{CLEARED, UPDATE, VOLUME};
+use crate::model::{accent, track_time, Art, Battery, Media, Model, Service, View, SHARES};
+use crate::motion::{CLEARED, HOVERS, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::water::{self, Water};
 
@@ -76,6 +76,8 @@ mod icon {
     pub const MUTE: &str = "\u{E74F}";
     pub const MUSIC: &str = "\u{E8D6}";
     pub const OPEN: &str = "\u{E8A7}";
+    pub const HOME: &str = "\u{E80F}";
+    pub const SYSTEM: &str = "\u{E9D9}";
     pub const DOWNLOAD: &str = "\u{E896}";
 }
 
@@ -103,12 +105,15 @@ pub struct Frame<'a> {
     pub paused: f32,
     pub volume: f32,
     pub volume_seen: f32,
-    // cpu and memory
-    pub stats: [f32; 2],
+    // see Stats::shares
+    pub stats: [f32; SHARES],
     pub behind: f32,
     pub muted: f32,
     pub installing: f32,
-    pub hover: [f32; 7],
+    pub hover: [f32; HOVERS],
+    pub strip: f32,
+    // from the middle to the open tab
+    pub tab: f32,
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -410,14 +415,17 @@ impl Renderer {
                         opacity: 1.0 - ease(f.swapped / 0.5),
                         ..*f
                     };
-                    self.view(&old, f.last_big, place(f.last_big))?;
+                    self.view(&old, f.last_big, layout::content(f.last_big))?;
                 }
-                self.view(f, f.big, big)?;
+                self.view(f, f.big, layout::content(f.big))?;
                 let seen = f.volume_seen * f.opacity * arrive(f.open, 0.3, 0.9);
                 if seen > 0.0 && !layout::is_small(f.view) {
                     let edge = Rect::new(pill.x, big.y, pill.w, pill.h);
                     self.edge_light(edge, f.volume, WHITE, seen)?;
                 }
+                let grown = ease((f.width / big.w - 0.65) / 0.3);
+                let strip = Rect::new(pill.x, big.y, pill.w, pill.h);
+                self.tabs(f, strip, f.strip * grown)?;
             }
             self.shift(match () {
                 () if !rolling => pill.y - layout::TOP,
@@ -450,6 +458,7 @@ impl Renderer {
             View::Update => self.update(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
+            View::System => self.system(f, p),
         }
     }
 
@@ -553,12 +562,14 @@ impl Renderer {
 
     // shrinks and fades with the pill, so its edge never cuts through anything
     fn fitted(&self, f: &Frame, p: Rect, draw: impl FnOnce(&Frame) -> Result<()>) -> Result<()> {
-        let scale = (f.width / p.w).min(f.height / p.h).min(1.0);
+        let scale = (f.width / p.w)
+            .min(f.height / (p.h + layout::STRIP))
+            .min(1.0);
         let frame = Frame {
             opacity: f.opacity * ease((scale - 0.45) / 0.35),
             ..*f
         };
-        self.scaled(scale, (p.center_x(), p.y), || draw(&frame))
+        self.scaled(scale, (p.center_x(), p.y - layout::STRIP), || draw(&frame))
     }
 
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
@@ -743,7 +754,7 @@ impl Renderer {
             return Ok(());
         }
         // drawn like the moving one, so nothing shifts when it lands
-        let big = player_title(layout::target(View::Player, layout::CLOCK));
+        let big = player_title(layout::content(View::Player));
         self.title_scroll.set(f.title_scroll);
         let drawn = self.song_title(title_of(media), small_title(media, t), big, 0.0, f.opacity);
         self.title_scroll.set(0.0);
@@ -1148,7 +1159,7 @@ impl Renderer {
         )?;
         self.volume_label(f, date, LEFT, f.opacity * t * f.volume_seen)?;
 
-        let [cpu, memory] = f.stats;
+        let [cpu, memory, ..] = f.stats;
         for (name, value, y, timing) in [("CPU", cpu, 22.0, SECOND), ("RAM", memory, 58.0, THIRD)] {
             let t = part(timing);
             let o = f.opacity * t;
@@ -1161,6 +1172,55 @@ impl Renderer {
             self.meter(bar, value * part(LAST), WHITE, o)?;
         }
         Ok(())
+    }
+
+    fn tabs(&self, f: &Frame, pill: Rect, opacity: f32) -> Result<()> {
+        let pages = f.model.pages();
+        let open = layout::tab(pill, f.tab);
+        self.fill(open, open.h / 2.0, [1.0, 1.0, 1.0, 0.13], opacity)?;
+        for (i, page) in pages.iter().enumerate() {
+            let offset = layout::tab_offset(i, pages.len());
+            let near = 1.0 - ((offset - f.tab).abs() / 20.0).min(1.0);
+            let lit = near.max(f.hover.get(TABS + i).copied().unwrap_or(0.0));
+            let glyph = match page {
+                View::Player => icon::MUSIC,
+                View::System => icon::SYSTEM,
+                _ => icon::HOME,
+            };
+            let at = layout::tab(pill, offset);
+            self.icon(glyph, at, 13.0, mixed(GREY, WHITE, lit), opacity)?;
+        }
+        Ok(())
+    }
+
+    fn system(&self, f: &Frame, p: Rect) -> Result<()> {
+        self.fitted(f, p, |f| {
+            let [cpu, memory, first, second] = f.stats;
+            let percent = |share: f32| format!("{:.0}%", share * 100.0);
+            let mut cells = vec![
+                (0, 0, false, "CPU".to_owned(), percent(cpu), cpu),
+                (0, 1, false, "RAM".to_owned(), percent(memory), memory),
+            ];
+            let drives = f.model.stats.drives;
+            let alone = drives.iter().flatten().count() == 1;
+            for (i, (drive, used)) in drives.into_iter().zip([first, second]).enumerate() {
+                if let Some(drive) = drive {
+                    let free = format!("{} free", amount(drive.free));
+                    cells.push((1, i, alone, format!("{}:", drive.letter), free, used));
+                }
+            }
+            for (i, (row, column, wide, name, value, share)) in cells.into_iter().enumerate() {
+                let start = 0.1 + 0.07 * i as f32;
+                let t = arrive(f.open, start, start + 0.4);
+                let o = f.opacity * t;
+                let r = slid(layout::system_cell(row, column, wide), 14.0 * (1.0 - t));
+                self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
+                self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
+                let bar = Rect::new(r.x, r.y + 21.0, r.w, 4.0);
+                self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
+            }
+            Ok(())
+        })
     }
 
     fn player(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -1829,6 +1889,17 @@ fn big_time(f: &Frame) -> f32 {
         30.0
     } else {
         38.0
+    }
+}
+
+fn amount(bytes: u64) -> String {
+    let gb = bytes as f64 / 1_073_741_824.0;
+    if gb >= 1000.0 {
+        format!("{:.1} TB", gb / 1024.0)
+    } else if gb >= 10.0 {
+        format!("{gb:.0} GB")
+    } else {
+        format!("{gb:.1} GB")
     }
 }
 

@@ -265,6 +265,14 @@ impl App {
         if !self.motion.pill().contains(point) {
             return;
         }
+        let pill = self.motion.pill();
+        if self.motion.is_open() {
+            let pages = self.model.pages();
+            if let Some(i) = layout::tab_at(pill, pages.len(), point) {
+                self.model.turn_to(pages[i]);
+                return;
+            }
+        }
         if self.model.view() == View::Update {
             if self.model.update == Update::Ready {
                 self.install_started = now;
@@ -283,7 +291,7 @@ impl App {
         let Some(media) = self.model.media.as_mut() else {
             return;
         };
-        let command = match layout::hit(layout::target(View::Player, layout::CLOCK), point) {
+        let command = match layout::hit(layout::content(View::Player), point) {
             Some(Control::Previous) => Command::Previous,
             Some(Control::Next) => Command::Next,
             Some(Control::PlayPause) => {
@@ -345,7 +353,11 @@ impl App {
         self.model.stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
+            drives: self.model.stats.drives,
         };
+        if self.motion.is_open() {
+            self.model.stats.drives = system::drives();
+        }
         // the installer should have closed us by now
         if self.model.update == Update::Installing && now - self.install_started > INSTALL_TIMEOUT {
             self.model.update = Update::Ready;

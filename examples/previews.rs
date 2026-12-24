@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use island::layout;
-use island::model::{Art, Battery, Media, Model, Service, Stats, View, Volume};
+use island::model::{Art, Battery, Drive, Media, Model, Service, Stats, View, Volume};
 use island::motion::Motion;
 use island::render::Renderer;
 
@@ -48,6 +48,10 @@ fn main() -> Result<()> {
     model.stats = Stats {
         cpu: 0.23,
         memory: 0.58,
+        drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
+            let free = gb << 30;
+            Some(Drive { letter, used, free })
+        }),
     };
     let charging = Battery {
         percent: 82,
@@ -71,6 +75,7 @@ fn main() -> Result<()> {
         ("update", View::Update, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
+        ("system", View::System, None),
     ] {
         model.battery = battery;
         match name {

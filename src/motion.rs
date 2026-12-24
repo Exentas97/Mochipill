@@ -1,6 +1,6 @@
 use crate::anim::{ease, RectSpring, Spring};
 use crate::layout::{self, is_small, Control, Rect};
-use crate::model::{Model, Stats, Update, View};
+use crate::model::{Model, Stats, Update, View, SHARES};
 use crate::render::Frame;
 
 const OPEN: f32 = 0.5;
@@ -9,6 +9,8 @@ const CLOSE: f32 = 0.32;
 pub const CLEARED: f32 = 0.1;
 pub const UPDATE: usize = 4;
 pub const VOLUME: usize = 5;
+pub const TABS: usize = 7;
+pub const HOVERS: usize = TABS + 6;
 
 // scrolls to the end, rests, comes back and starts over
 fn there_and_back(t: f64, distance: f32) -> f32 {
@@ -40,13 +42,15 @@ pub struct Motion {
     volume: Spring,
     volume_seen: Spring,
     // in percent
-    stats: [Spring; 2],
+    stats: [Spring; SHARES],
     // how far the song bar still is from the real position
     behind: Spring,
     muted: Spring,
     installing: Spring,
-    // previous, play, next, seek, update, volume, cover
-    hover: [Spring; 7],
+    // previous, play, next, seek, update, volume, cover, then the tabs
+    hover: [Spring; HOVERS],
+    strip: Spring,
+    tab: Spring,
     last_big: View,
     swapped: Spring,
     played: f32,
@@ -81,11 +85,13 @@ impl Motion {
             paused: Spring::smooth(0.0),
             volume: Spring::smooth(0.0),
             volume_seen: Spring::smooth(0.0),
-            stats: [Spring::gentle(0.0); 2],
+            stats: [Spring::gentle(0.0); SHARES],
             behind: Spring::gentle(0.0),
             muted: Spring::smooth(0.0),
             installing: Spring::smooth(0.0),
-            hover: [Spring::smooth(0.0); 7],
+            hover: [Spring::smooth(0.0); HOVERS],
+            strip: Spring::smooth(if is_small(view) { 0.0 } else { 1.0 }),
+            tab: Spring::fluid(0.0),
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,
@@ -96,6 +102,10 @@ impl Motion {
             dragging: false,
             moving: false,
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        !is_small(self.view)
     }
 
     // in place, not still rolling in
@@ -129,14 +139,19 @@ impl Motion {
         let level = model.volume.map_or(0.0, |v| v.level);
         self.set_volume(level, model.volume_changed());
         self.set_stats(model.stats);
+        self.set_tab(model);
         let played = model.media.as_ref().map_or(0.0, |m| m.progress_at(now));
         self.set_played(played * 100.0);
     }
 
     fn set_hover(&mut self, model: &Model, pointer: Option<(f32, f32)>) {
+        let tab = pointer
+            .filter(|_| !is_small(self.view))
+            .and_then(|point| layout::tab_at(self.pill(), model.pages().len(), point))
+            .map(|i| TABS + i);
         let over = pointer.and_then(|point| match self.view {
             View::Player if self.open == 1.0 => {
-                let control = layout::hit(layout::target(View::Player, layout::CLOCK), point)?;
+                let control = layout::hit(layout::content(View::Player), point)?;
                 let can_seek = model.media.as_ref().is_some_and(|m| m.can_seek);
                 (can_seek || !matches!(control, Control::Seek(_))).then(|| control.slot())
             }
@@ -150,7 +165,7 @@ impl Motion {
             _ => None,
         });
         for (i, spring) in self.hover.iter_mut().enumerate() {
-            spring.target = if over == Some(i) { 1.0 } else { 0.0 };
+            spring.target = if over.or(tab) == Some(i) { 1.0 } else { 0.0 };
         }
     }
 
@@ -163,9 +178,20 @@ impl Motion {
         self.title_scroll.target = there_and_back(now - self.title_since, self.title_overflow);
     }
 
+    fn set_tab(&mut self, model: &Model) {
+        self.strip.target = if is_small(self.view) { 0.0 } else { 1.0 };
+        let pages = model.pages();
+        if let Some(index) = pages.iter().position(|p| *p == self.view) {
+            self.tab.target = layout::tab_offset(index, pages.len());
+            if self.strip.value < 0.01 {
+                self.tab.value = self.tab.target;
+            }
+        }
+    }
+
     fn set_stats(&mut self, stats: Stats) {
         let hidden = self.open == 0.0;
-        for (spring, value) in self.stats.iter_mut().zip([stats.cpu, stats.memory]) {
+        for (spring, value) in self.stats.iter_mut().zip(stats.shares()) {
             spring.target = (value * 100.0).round();
             if hidden {
                 spring.value = spring.target;
@@ -265,6 +291,8 @@ impl Motion {
             &mut self.installing,
             &mut self.swapped,
             &mut self.title_scroll,
+            &mut self.strip,
+            &mut self.tab,
         ]
         .into_iter()
         .chain(&mut self.stats)
@@ -317,6 +345,8 @@ impl Motion {
             muted: self.muted.value,
             installing: self.installing.value,
             hover: self.hover.map(|s| s.value),
+            strip: self.strip.value,
+            tab: self.tab.value,
             last_big: self.last_big,
             swapped: self.swapped.value,
             title_scroll: self.title_scroll.value,
@@ -471,7 +501,7 @@ mod tests {
         let mut model = Model::default();
         model.set_media(Some(Default::default()), 0.0);
         let mut m = Motion::new(View::Player, layout::CLOCK);
-        let (_, play) = layout::buttons(layout::target(View::Player, layout::CLOCK))[1];
+        let (_, play) = layout::buttons(layout::content(View::Player))[1];
         let middle = Some((play.center_x(), play.y + play.h / 2.0));
         m.follow(&model, 0.0, middle);
         m.step(1.0 / 60.0);

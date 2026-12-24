@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 204.0;
+pub const CANVAS_H: f32 = 236.0;
 pub const TOP: f32 = 10.0;
 // width of the clock pill with nothing but the time
 pub const CLOCK: f32 = 108.0;
@@ -37,8 +37,9 @@ pub fn size(view: View, clock: f32) -> (f32, f32) {
         View::Power => (196.0, 38.0),
         View::Connected => (250.0, 60.0),
         View::Update => (196.0, 38.0),
-        View::Dashboard => (348.0, 106.0),
-        View::Player => (372.0, 184.0),
+        View::Dashboard => (348.0, 106.0 + STRIP),
+        View::Player => (372.0, 184.0 + STRIP),
+        View::System => (372.0, 22.0 + SYSTEM_ROWS * ROW + STRIP),
     }
 }
 
@@ -48,7 +49,7 @@ pub fn target(view: View, clock: f32) -> Rect {
 }
 
 pub fn is_small(view: View) -> bool {
-    !matches!(view, View::Dashboard | View::Player)
+    !matches!(view, View::Dashboard | View::Player | View::System)
 }
 
 // the music pill only grows for a new song, the cover and title stay in it
@@ -75,7 +76,7 @@ fn distance_from_home(view: View) -> u8 {
         View::Volume => 3,
         View::Power => 4,
         View::Update => 5,
-        View::Connected | View::Dashboard | View::Player => 6,
+        View::Connected | View::Dashboard | View::Player | View::System => 6,
     }
 }
 
@@ -108,7 +109,7 @@ pub fn cover(view: View) -> Option<Rect> {
     match view {
         View::Media => Some(Rect::new(p.x + 7.0, p.y + 7.0, 24.0, 24.0)),
         View::Song => Some(Rect::new(p.x + 9.0, p.y + 9.0, 38.0, 38.0)),
-        View::Player => Some(Rect::new(p.x + 20.0, p.y + 20.0, 66.0, 66.0)),
+        View::Player => Some(Rect::new(p.x + 20.0, p.y + STRIP + 20.0, 66.0, 66.0)),
         _ => None,
     }
 }
@@ -118,7 +119,7 @@ pub fn bars(view: View) -> Option<Rect> {
     match view {
         View::Media => Some(Rect::new(p.x + 194.0, p.y + 10.0, 22.0, 18.0)),
         View::Song => Some(Rect::new(p.x + 252.0, p.y + 19.0, 22.0, 18.0)),
-        View::Player => Some(Rect::new(p.x + 328.0, p.y + 43.0, 24.0, 20.0)),
+        View::Player => Some(Rect::new(p.x + 328.0, p.y + STRIP + 43.0, 24.0, 20.0)),
         _ => None,
     }
 }
@@ -201,6 +202,42 @@ impl Control {
     }
 }
 
+// the tabs along the top of the big views
+pub const STRIP: f32 = 26.0;
+const TAB: f32 = 30.0;
+const TAB_GAP: f32 = 8.0;
+
+pub fn tab_offset(index: usize, count: usize) -> f32 {
+    (index as f32 - (count as f32 - 1.0) / 2.0) * (TAB + TAB_GAP)
+}
+
+pub fn tab(pill: Rect, offset: f32) -> Rect {
+    let x = pill.center_x() + offset - TAB / 2.0;
+    Rect::new(x, pill.y + 9.0, TAB, 22.0)
+}
+
+// a big view without its tabs
+pub fn content(view: View) -> Rect {
+    let p = target(view, CLOCK);
+    Rect::new(p.x, p.y + STRIP, p.w, p.h - STRIP)
+}
+
+pub fn tab_at(pill: Rect, count: usize, point: (f32, f32)) -> Option<usize> {
+    (0..count).find(|&i| tab(pill, tab_offset(i, count)).contains(point))
+}
+
+pub const ROW: f32 = 38.0;
+const SYSTEM_ROWS: f32 = 2.0;
+
+// a cell of the system page, or both of a row
+pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
+    let p = content(View::System);
+    let w = (p.w - 48.0 - 24.0) / 2.0;
+    let x = p.x + 24.0 + column as f32 * (w + 24.0);
+    let w = if wide { p.w - 48.0 } else { w };
+    Rect::new(x, p.y + 20.0 + row as f32 * ROW, w, 16.0)
+}
+
 const BUTTON: f32 = 44.0;
 
 pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {
@@ -250,7 +287,7 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 9] = [
+    const ALL: [View; 10] = [
         View::Clock,
         View::Media,
         View::Song,
@@ -260,10 +297,11 @@ mod tests {
         View::Update,
         View::Dashboard,
         View::Player,
+        View::System,
     ];
 
     fn player() -> Rect {
-        target(View::Player, CLOCK)
+        content(View::Player)
     }
 
     #[test]
@@ -372,5 +410,24 @@ mod tests {
             Some(Control::Seek(f)) => assert!((f - 0.5).abs() < 0.001),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn tabs_are_inside_and_found() {
+        for view in [View::Dashboard, View::Player, View::System] {
+            let p = target(view, CLOCK);
+            for count in 1..=6 {
+                for i in 0..count {
+                    let r = tab(p, tab_offset(i, count));
+                    assert!(r.x > p.x + 20.0 && r.y + r.h < p.y + p.h);
+                    let middle = (r.center_x(), r.y + 5.0);
+                    assert_eq!(tab_at(p, count, middle), Some(i));
+                }
+            }
+        }
+        let play = buttons(player())[1].1;
+        assert!(play.y + play.h <= player().y + player().h);
+        let cover = cover(View::Player).unwrap();
+        assert!(cover.y > tab(target(View::Player, CLOCK), 0.0).y + 22.0);
     }
 }
