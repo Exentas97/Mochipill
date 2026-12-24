@@ -15,6 +15,8 @@ AppId={{7D0C5B0E-3B0F-4E0B-9C55-6B1A2F9D4E71}
 AppName=Mochipill
 AppVersion={#AppVersion}
 AppVerName=Mochipill {#AppVersion}
+; Shown in the file details of the installer itself.
+VersionInfoVersion={#AppVersion}
 AppPublisher=Redwan Rahat (Exentas)
 AppPublisherURL={#Repo}
 AppSupportURL={#Repo}/issues

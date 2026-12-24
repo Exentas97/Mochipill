@@ -18,12 +18,18 @@ function Invoke-Setup($file, $arguments) {
     if (-not $p.WaitForExit(60000)) { throw "$file did not finish." }
     $p.ExitCode
 }
+function Get-FileVersion($file) {
+    $raw = (Get-Item $file).VersionInfo.FileVersionRaw
+    "$($raw.Major).$($raw.Minor).$($raw.Build)"
+}
 function Get-Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).Mochipill }
 
 if ((Test-Path $app) -or (Get-Process mochipill -ErrorAction SilentlyContinue)) {
     throw 'Mochipill is already installed or running here.'
 }
 
+$version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+Confirm-That "setup file shows version $version" ((Get-FileVersion $setup) -eq $version)
 Confirm-That 'setup succeeds' ((Invoke-Setup $setup $silent) -eq 0)
 Confirm-That 'files are installed' ((Test-Path "$app\mochipill.exe") -and (Test-Path "$app\mochipill.ico"))
 Confirm-That 'Start menu shortcut exists' (Test-Path $shortcut)
