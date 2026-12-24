@@ -162,8 +162,8 @@ impl App {
             media: MediaWatcher::start(wake),
             audio: audio::watch(wake),
             cpu: CpuMeter::default(),
-            width: Spring::bouncy(w),
-            height: Spring::bouncy(h),
+            width: Spring::fluid(w),
+            height: Spring::fluid(h),
             opacity: Spring::smooth(1.0),
             shown: View::Clock,
             time: String::new(),
@@ -217,7 +217,7 @@ impl App {
         let Some(media) = self.model.media.as_mut() else {
             return;
         };
-        let command = match layout::hit(layout::pill(self.width.value, self.height.value), point) {
+        let command = match layout::hit(layout::target(View::Player, false), point) {
             Some(Control::Previous) => Command::Previous,
             Some(Control::Next) => Command::Next,
             Some(Control::PlayPause) => {

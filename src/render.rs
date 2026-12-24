@@ -5,29 +5,30 @@
 
 use std::sync::Arc;
 
-use windows::core::{w, Result, HSTRING, PCWSTR};
+use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{BOOL, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F,
-    D2D_SIZE_U,
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
+    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES, D2D1_BRUSH_PROPERTIES,
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
+    D2D1_GAMMA_2_2, D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
+    D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, DWRITE_FACTORY_TYPE_SHARED,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout1,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
-    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_RANGE,
+    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -46,15 +47,13 @@ use crate::model::{accent, track_time, Art, Media, Model, View};
 
 type Color = [f32; 4];
 
-const BLACK: Color = [0.02, 0.02, 0.025, 1.0];
+const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
-const GREY: Color = [1.0, 1.0, 1.0, 0.58];
+const GREY: Color = [1.0, 1.0, 1.0, 0.60];
 const TRACK: Color = [1.0, 1.0, 1.0, 0.18];
-const EDGE: Color = [1.0, 1.0, 1.0, 0.10];
-const GREEN: Color = [0.20, 0.84, 0.42, 1.0];
+const EDGE: Color = [1.0, 1.0, 1.0, 0.12];
+const GREEN: Color = [0.24, 0.86, 0.52, 1.0];
 const RED: Color = [1.0, 0.30, 0.27, 1.0];
-const BLUE: Color = [0.36, 0.66, 1.0, 1.0];
-const ORANGE: Color = [1.0, 0.66, 0.24, 1.0];
 
 const LEFT: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_LEADING;
 const CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -64,16 +63,13 @@ const BOLD: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT_SEMI_BOLD;
 
 /// Glyphs shared by Segoe Fluent Icons and Segoe MDL2 Assets.
 mod icon {
-    pub const PLAY: &str = "\u{E768}";
-    pub const PAUSE: &str = "\u{E769}";
-    pub const PREVIOUS: &str = "\u{E892}";
-    pub const NEXT: &str = "\u{E893}";
     pub const VOLUME: &str = "\u{E767}";
     pub const MUTE: &str = "\u{E74F}";
     pub const MUSIC: &str = "\u{E8D6}";
-    pub const BOLT: &str = "\u{E945}";
-    pub const BATTERY: &str = "\u{E850}";
 }
+
+/// Text this large uses the display cut of the font and tighter spacing.
+const DISPLAY_SIZE: f32 = 18.0;
 
 /// Everything needed to draw one picture.
 pub struct Frame<'a> {
@@ -98,12 +94,15 @@ struct Cover {
 }
 
 pub struct Renderer {
+    factory: ID2D1Factory,
     d2d_target: ID2D1DCRenderTarget,
+    round: ID2D1StrokeStyle,
     dwrite: IDWriteFactory,
     wic: IWICImagingFactory,
     canvas: Canvas,
     icon_font: PCWSTR,
     text_font: PCWSTR,
+    display_font: PCWSTR,
     cover: Option<Cover>,
 }
 
@@ -189,13 +188,30 @@ impl Renderer {
             )?;
             let text_font =
                 first_installed(&dwrite, &[w!("Segoe UI Variable Text"), w!("Segoe UI")])?;
+            let display_font =
+                first_installed(&dwrite, &[w!("Segoe UI Variable Display"), w!("Segoe UI")])?;
+            let round = factory.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 1.0,
+                    dashStyle: D2D1_DASH_STYLE_SOLID,
+                    dashOffset: 0.0,
+                },
+                None,
+            )?;
             Ok(Self {
+                factory,
+                round,
                 d2d_target: target,
                 dwrite,
                 wic: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
                 canvas,
                 icon_font,
                 text_font,
+                display_font,
                 cover: None,
             })
         }
@@ -244,6 +260,23 @@ impl Renderer {
         let pill = layout::pill(f.width, f.height);
         let radius = layout::corner_radius(pill.h);
         self.fill(pill, radius, BLACK, 1.0)?;
+        self.glow(f, pill, radius)?;
+        unsafe {
+            self.d2d_target
+                .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        }
+        let p = layout::target(f.view, f.model.battery.is_some());
+        let drawn = match f.view {
+            View::Clock => self.clock(f, p),
+            View::Media => self.media(f, p),
+            View::Volume => self.volume(f, p),
+            View::Power => self.power(f, p),
+            View::Dashboard => self.dashboard(f, p),
+            View::Player => self.player(f, p),
+        }
+        .and_then(|()| self.artwork(f));
+        unsafe { self.d2d_target.PopAxisAlignedClip() };
+        drawn?;
         // Half-pixel inset keeps the hairline crisp.
         let edge = Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0);
         unsafe {
@@ -253,44 +286,88 @@ impl Renderer {
                 1.0,
                 None,
             );
-            self.d2d_target
-                .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        let drawn = match f.view {
-            View::Clock => self.clock(f, pill),
-            View::Media => self.media(f, pill),
-            View::Volume => self.volume(f, pill),
-            View::Power => self.power(f, pill),
-            View::Dashboard => self.dashboard(f, pill),
-            View::Player => self.player(f, pill),
+        Ok(())
+    }
+
+    /// Light from the cover, spreading into the black around it.
+    fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        let (Some(cover), Some([r, g, b])) = (layout::cover(f.view), self.accent()) else {
+            return Ok(());
         };
-        unsafe { self.d2d_target.PopAxisAlignedClip() };
-        drawn
+        let (rx, ry, strength) = match f.view {
+            View::Player => (250.0, 190.0, 1.0),
+            _ => (90.0, 60.0, 0.55),
+        };
+        let stop = |position: f32, alpha: f32| D2D1_GRADIENT_STOP {
+            position,
+            color: color([r, g, b, alpha * strength], f.opacity),
+        };
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[
+                    stop(0.0, 0.44),
+                    stop(0.24, 0.25),
+                    stop(0.5, 0.10),
+                    stop(0.8, 0.0),
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let brush = self.d2d_target.CreateRadialGradientBrush(
+                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: point(cover.center_x(), cover.y + cover.h * 0.4),
+                    gradientOriginOffset: point(0.0, 0.0),
+                    radiusX: rx,
+                    radiusY: ry,
+                },
+                None,
+                &stops,
+            )?;
+            self.d2d_target
+                .FillRoundedRectangle(&rounded(pill, radius), &brush);
+        }
+        Ok(())
+    }
+
+    fn accent(&self) -> Option<[f32; 3]> {
+        self.cover.as_ref().and_then(|c| c.accent)
+    }
+
+    /// The cover and the sound bars.
+    fn artwork(&self, f: &Frame) -> Result<()> {
+        let (Some(media), Some(cover), Some(bars)) =
+            (&f.model.media, layout::cover(f.view), layout::bars(f.view))
+        else {
+            return Ok(());
+        };
+        // Corners grow with the picture: 7 px in the pill, 15 px in the player.
+        let radius = 7.0 + (cover.w - 24.0) * 8.0 / 42.0;
+        self.cover(cover, radius, f.opacity)?;
+        self.bars(f, media, bars)
     }
 
     fn clock(&self, f: &Frame, p: Rect) -> Result<()> {
         let Some(battery) = f.model.battery else {
-            return self.text(f.time, p, 13.0, BOLD, CENTER, WHITE, f.opacity);
+            return self.text(f.time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
         };
-        let inner = inset(p, 16.0);
-        self.text(f.time, inner, 13.0, BOLD, LEFT, WHITE, f.opacity)?;
+        let inner = inset(p, 17.0);
+        self.text(f.time, inner, 14.0, BOLD, LEFT, WHITE, f.opacity)?;
         let tint = match (battery.plugged_in, battery.is_low()) {
             (true, _) => GREEN,
             (_, true) => RED,
             _ => GREY,
         };
         let label = format!("{}%", battery.percent);
-        self.text(&label, inner, 12.0, BOLD, RIGHT, tint, f.opacity)
+        self.text(&label, inner, 13.0, BOLD, RIGHT, tint, f.opacity)
     }
 
     fn media(&self, f: &Frame, p: Rect) -> Result<()> {
         let Some(media) = &f.model.media else {
             return Ok(());
         };
-        self.cover(Rect::new(p.x + 7.0, p.y + 6.0, 20.0, 20.0), 6.0, f.opacity)?;
-        let title = Rect::new(p.x + 35.0, p.y, p.w - 35.0 - 44.0, p.h);
-        self.text(&media.title, title, 12.5, BOLD, LEFT, WHITE, f.opacity)?;
-        self.bars(f, media, p.x + p.w - 24.0, p.y + p.h / 2.0, 14.0)
+        let title = Rect::new(p.x + 41.0, p.y, 144.0, p.h);
+        self.text(&media.title, title, 13.5, BOLD, LEFT, WHITE, f.opacity)
     }
 
     fn volume(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -300,56 +377,49 @@ impl Renderer {
         let silent = volume.muted || volume.percent() == 0;
         let glyph = if silent { icon::MUTE } else { icon::VOLUME };
         let tint = if silent { GREY } else { WHITE };
-        let at = Rect::new(p.x + 12.0, p.y, 22.0, p.h);
-        self.icon(glyph, at, 15.0, tint, f.opacity)?;
-        let bar = Rect::new(p.x + 44.0, p.y + p.h / 2.0 - 3.0, p.w - 44.0 - 54.0, 6.0);
+        let at = Rect::new(p.x + 14.0, p.y, 20.0, p.h);
+        self.icon(glyph, at, 16.0, tint, f.opacity)?;
+        let bar = Rect::new(p.x + 44.0, p.y + 16.5, 150.0, 5.0);
         self.meter(bar, volume.level, tint, f.opacity)?;
         let label = if volume.muted {
             "Mute".to_owned()
         } else {
             volume.percent().to_string()
         };
-        self.text(&label, inset(p, 16.0), 12.5, BOLD, RIGHT, tint, f.opacity)
+        self.text(&label, inset(p, 17.0), 13.0, BOLD, RIGHT, tint, f.opacity)
     }
 
     fn power(&self, f: &Frame, p: Rect) -> Result<()> {
         let Some(battery) = f.model.battery else {
             return Ok(());
         };
-        let (label, glyph, tint) = if battery.plugged_in {
-            ("Charging", icon::BOLT, GREEN)
+        let (label, tint) = if battery.plugged_in {
+            ("Charging", GREEN)
         } else if battery.is_low() {
-            ("Low battery", icon::BATTERY, RED)
+            ("Low battery", RED)
         } else {
-            ("On battery", icon::BATTERY, WHITE)
+            ("On battery", WHITE)
         };
-        let at = Rect::new(p.x + 12.0, p.y, 22.0, p.h);
-        self.icon(glyph, at, 15.0, tint, f.opacity)?;
-        let text = Rect::new(p.x + 42.0, p.y, p.w - 100.0, p.h);
-        self.text(label, text, 13.0, BOLD, LEFT, WHITE, f.opacity)?;
+        let inner = inset(p, 18.0);
+        self.text(label, inner, 13.5, BOLD, LEFT, WHITE, f.opacity)?;
         let percent = format!("{}%", battery.percent);
-        self.text(&percent, inset(p, 16.0), 13.0, BOLD, RIGHT, tint, f.opacity)
+        self.text(&percent, inner, 13.5, BOLD, RIGHT, tint, f.opacity)
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
-        let left = p.x + 22.0;
-        let time = Rect::new(left, p.y + 18.0, 158.0, 38.0);
-        self.text(f.time, time, 30.0, BOLD, LEFT, WHITE, f.opacity)?;
-        let date = Rect::new(left, p.y + 58.0, 158.0, 20.0);
-        self.text(f.date, date, 12.5, NORMAL, LEFT, GREY, f.opacity)?;
+        let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
+        self.text(f.time, time, 38.0, BOLD, LEFT, WHITE, f.opacity)?;
+        let date = Rect::new(p.x + 25.0, p.y + 66.0, 184.0, 20.0);
+        self.text(f.date, date, 14.0, NORMAL, LEFT, GREY, f.opacity)?;
 
         let stats = f.model.stats;
-        let rows = [
-            ("CPU", stats.cpu, BLUE, p.y + 24.0),
-            ("RAM", stats.memory, ORANGE, p.y + 54.0),
-        ];
-        for (name, value, tint, y) in rows {
-            let row = Rect::new(p.x + p.w - 134.0, y, 112.0, 15.0);
-            self.text(name, row, 11.0, BOLD, LEFT, GREY, f.opacity)?;
+        for (name, value, y) in [("CPU", stats.cpu, 22.0), ("RAM", stats.memory, 58.0)] {
+            let row = Rect::new(p.x + p.w - 128.0, p.y + y, 104.0, 16.0);
+            self.text(name, row, 13.0, NORMAL, LEFT, GREY, f.opacity)?;
             let label = format!("{:.0}%", value * 100.0);
-            self.text(&label, row, 11.0, BOLD, RIGHT, WHITE, f.opacity)?;
-            let bar = Rect::new(row.x, y + 18.0, row.w, 4.0);
-            self.meter(bar, value, tint, f.opacity)?;
+            self.text(&label, row, 13.0, BOLD, RIGHT, WHITE, f.opacity)?;
+            let bar = Rect::new(row.x, row.y + 21.0, row.w, 4.0);
+            self.meter(bar, value, WHITE, f.opacity)?;
         }
         Ok(())
     }
@@ -359,64 +429,114 @@ impl Renderer {
             return Ok(());
         };
         let o = f.opacity;
-        self.cover(Rect::new(p.x + 18.0, p.y + 18.0, 56.0, 56.0), 12.0, o)?;
-        let text_x = p.x + 88.0;
-        let text_w = p.w - 88.0 - 58.0;
         let title = if media.title.is_empty() {
             "Unknown track"
         } else {
             &media.title
         };
-        let at = Rect::new(text_x, p.y + 24.0, text_w, 22.0);
-        self.text(title, at, 15.0, BOLD, LEFT, WHITE, o)?;
-        let at = Rect::new(text_x, p.y + 47.0, text_w, 18.0);
-        self.text(&media.artist, at, 12.5, NORMAL, LEFT, GREY, o)?;
-        self.bars(f, media, p.x + p.w - 34.0, p.y + 46.0, 20.0)?;
+        let at = Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0);
+        self.text(title, at, 18.0, BOLD, LEFT, WHITE, o)?;
+        let at = Rect::new(p.x + 102.0, p.y + 54.0, 212.0, 20.0);
+        self.text(&media.artist, at, 14.0, NORMAL, LEFT, GREY, o)?;
 
         if media.duration > 0.0 {
             let bar = layout::progress_bar(p);
-            self.meter(bar, media.progress_at(f.now), WHITE, o)?;
-            let position = media.position_at(f.now);
-            let y = bar.y - 7.0;
-            let start = Rect::new(p.x + 12.0, y, 40.0, 18.0);
-            let end = Rect::new(p.x + p.w - 52.0, y, 40.0, 18.0);
-            self.text(&track_time(position), start, 10.5, BOLD, RIGHT, GREY, o)?;
-            self.text(&track_time(media.duration), end, 10.5, BOLD, LEFT, GREY, o)?;
+            let seeking = matches!(
+                f.pointer.and_then(|point| layout::hit(p, point)),
+                Some(Control::Seek(_))
+            );
+            // A little thicker under the pointer, to show that it can be dragged to.
+            let grow = if seeking && media.can_seek { 2.0 } else { 0.0 };
+            let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
+            self.meter(line, media.progress_at(f.now), WHITE, o)?;
+            let times = Rect::new(bar.x, p.y + 115.0, bar.w, 16.0);
+            let position = track_time(media.position_at(f.now));
+            self.text(&position, times, 12.0, NORMAL, LEFT, GREY, o)?;
+            let duration = track_time(media.duration);
+            self.text(&duration, times, 12.0, NORMAL, RIGHT, GREY, o)?;
         }
 
         for (control, r) in layout::buttons(p) {
             if f.pointer.is_some_and(|point| r.contains(point)) {
-                self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.12], o)?;
+                self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o)?;
             }
-            let (glyph, size) = match control {
-                Control::Previous => (icon::PREVIOUS, 16.0),
-                Control::Next => (icon::NEXT, 16.0),
-                _ if media.playing => (icon::PAUSE, 21.0),
-                _ => (icon::PLAY, 21.0),
-            };
-            self.icon(glyph, r, size, WHITE, o)?;
+            self.control(control, media.playing, r, o)?;
+        }
+        Ok(())
+    }
+
+    /// Playback symbols with soft corners, drawn on a 22 by 22 grid.
+    fn control(&self, control: Control, playing: bool, r: Rect, opacity: f32) -> Result<()> {
+        let size = if control == Control::PlayPause {
+            29.0
+        } else {
+            22.0
+        };
+        let scale = size / 22.0;
+        let at = |x: f32, y: f32| {
+            point(
+                r.center_x() + (x - 11.0) * scale,
+                r.y + r.h / 2.0 + (y - 11.0) * scale,
+            )
+        };
+        let brush = self.brush(WHITE, opacity)?;
+        let line = |x: f32, top: f32, bottom: f32, width: f32| unsafe {
+            self.d2d_target.DrawLine(
+                at(x, top),
+                at(x, bottom),
+                &brush,
+                width * scale,
+                &self.round,
+            );
+        };
+        let triangle = match control {
+            Control::Previous => {
+                line(5.5, 5.4, 16.6, 1.9);
+                [at(16.5, 5.0), at(16.5, 17.0), at(8.5, 11.0)]
+            }
+            Control::Next => {
+                line(16.5, 5.4, 16.6, 1.9);
+                [at(5.5, 5.0), at(5.5, 17.0), at(13.5, 11.0)]
+            }
+            _ if playing => {
+                line(7.0, 5.0, 17.0, 4.0);
+                line(15.0, 5.0, 17.0, 4.0);
+                return Ok(());
+            }
+            _ => [at(7.0, 4.5), at(7.0, 17.5), at(17.5, 11.0)],
+        };
+        unsafe {
+            let shape = self.factory.CreatePathGeometry()?;
+            let sink = shape.Open()?;
+            sink.BeginFigure(triangle[0], D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddLines(&triangle[1..]);
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            self.d2d_target.FillGeometry(&shape, &brush, None);
+            self.d2d_target
+                .DrawGeometry(&shape, &brush, 1.6 * scale, &self.round);
         }
         Ok(())
     }
 
     /// Sound bars that follow the real output level.
-    fn bars(&self, f: &Frame, media: &Media, cx: f32, cy: f32, height: f32) -> Result<()> {
-        const COUNT: usize = 4;
-        const WIDTH: f32 = 2.5;
-        const GAP: f32 = 4.5;
-        let tint = match self.cover.as_ref().and_then(|c| c.accent) {
+    fn bars(&self, f: &Frame, media: &Media, r: Rect) -> Result<()> {
+        const COUNT: usize = 5;
+        let tint = match self.accent() {
             Some([r, g, b]) => [r, g, b, 1.0],
-            None => GREEN,
+            None => WHITE,
         };
+        let step = r.w / (COUNT as f32 - 0.5);
+        let width = step / 2.0;
         // Loudness is perceived roughly as the square root of the peak level.
         let level = if media.playing { f.level.sqrt() } else { 0.0 };
         for i in 0..COUNT {
-            let phase = f.now as f32 * (7.0 + i as f32 * 1.9) + i as f32 * 1.7;
-            let wave = 0.55 + 0.45 * phase.sin();
-            let h = (height * level * wave).clamp(WIDTH, height);
-            let x = cx + (i as f32 - (COUNT - 1) as f32 / 2.0) * GAP;
-            let bar = Rect::new(x - WIDTH / 2.0, cy - h / 2.0, WIDTH, h);
-            self.fill(bar, WIDTH / 2.0, tint, f.opacity)?;
+            let phase = f.now as f32 * (5.0 + i as f32 * 1.3) + i as f32 * 1.7;
+            let wave = 0.62 + 0.38 * phase.sin();
+            let h = (r.h * level * wave).clamp(width, r.h);
+            let x = r.x + i as f32 * step;
+            let bar = Rect::new(x, r.y + (r.h - h) / 2.0, width, h);
+            self.fill(bar, width / 2.0, tint, f.opacity)?;
         }
         Ok(())
     }
@@ -485,8 +605,8 @@ impl Renderer {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<(ID2D1Bitmap, Option<[f32; 3]>)> {
-        /// Enough for the 56 px cover at 200% scaling.
-        const SHORT_SIDE: f32 = 112.0;
+        /// Enough for the 66 px cover at 200% scaling.
+        const SHORT_SIDE: f32 = 132.0;
         unsafe {
             let stream = self.wic.CreateStream()?;
             stream.InitializeFromMemory(bytes)?;
@@ -556,7 +676,12 @@ impl Renderer {
         tint: Color,
         opacity: f32,
     ) -> Result<()> {
-        self.write(self.text_font, text, r, size, weight, align, tint, opacity)
+        let font = if size >= DISPLAY_SIZE {
+            self.display_font
+        } else {
+            self.text_font
+        };
+        self.write(font, text, r, size, weight, align, tint, opacity)
     }
 
     /// One line, vertically centred in `r`, shortened with an ellipsis if needed.
@@ -594,13 +719,27 @@ impl Renderer {
                 },
                 &ellipsis,
             )?;
-            self.d2d_target.DrawText(
-                HSTRING::from(text).as_wide(),
-                &format,
-                &rect(r),
+            let text = HSTRING::from(text);
+            let line = self
+                .dwrite
+                .CreateTextLayout(text.as_wide(), &format, r.w, r.h)?;
+            if size >= DISPLAY_SIZE {
+                let whole = DWRITE_TEXT_RANGE {
+                    startPosition: 0,
+                    length: text.len() as u32,
+                };
+                line.cast::<IDWriteTextLayout1>()?.SetCharacterSpacing(
+                    0.0,
+                    size * -0.02,
+                    0.0,
+                    whole,
+                )?;
+            }
+            self.d2d_target.DrawTextLayout(
+                point(r.x, r.y),
+                &line,
                 &self.brush(tint, opacity)?,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
             );
         }
         Ok(())
@@ -665,6 +804,10 @@ fn color([r, g, b, a]: Color, opacity: f32) -> D2D1_COLOR_F {
         b,
         a: a * opacity.clamp(0.0, 1.0),
     }
+}
+
+fn point(x: f32, y: f32) -> D2D_POINT_2F {
+    D2D_POINT_2F { x, y }
 }
 
 fn rect(r: Rect) -> D2D_RECT_F {

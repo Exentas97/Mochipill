@@ -12,9 +12,9 @@ pub struct Spring {
 }
 
 impl Spring {
-    /// Slightly under-damped: grows with a small, soft overshoot.
-    pub fn bouncy(value: f32) -> Self {
-        Self::new(value, 320.0, 26.0)
+    /// Slightly under-damped: settles quickly, with a barely visible overshoot.
+    pub fn fluid(value: f32) -> Self {
+        Self::new(value, 250.0, 27.0)
     }
 
     /// Critically damped: never overshoots. Used for opacity.
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn settles_exactly_on_target() {
-        let mut s = Spring::bouncy(124.0);
+        let mut s = Spring::fluid(124.0);
         s.target = 360.0;
         for _ in 0..180 {
             s.step(1.0 / 60.0);
@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn survives_a_long_pause() {
-        let mut s = Spring::bouncy(0.0);
+        let mut s = Spring::fluid(0.0);
         s.target = 100.0;
         s.step(3600.0);
         assert!(s.value.is_finite() && s.value.abs() < 200.0);
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn result_does_not_depend_much_on_frame_rate() {
         let run = |fps: usize| {
-            let mut s = Spring::bouncy(0.0);
+            let mut s = Spring::fluid(0.0);
             s.target = 100.0;
             for _ in 0..fps / 5 {
                 s.step(1.0 / fps as f32);

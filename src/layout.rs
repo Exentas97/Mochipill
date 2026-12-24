@@ -4,9 +4,9 @@ use crate::model::View;
 
 /// The transparent window the island is drawn into.
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 184.0;
+pub const CANVAS_H: f32 = 204.0;
 /// Gap between the top of the screen and the island.
-pub const TOP: f32 = 8.0;
+pub const TOP: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -32,13 +32,40 @@ impl Rect {
 
 pub fn size(view: View, has_battery: bool) -> (f32, f32) {
     match view {
-        View::Clock if has_battery => (148.0, 32.0),
-        View::Clock => (104.0, 32.0),
-        View::Media => (216.0, 32.0),
-        View::Volume => (232.0, 36.0),
-        View::Power => (208.0, 36.0),
-        View::Dashboard => (330.0, 100.0),
-        View::Player => (360.0, 152.0),
+        View::Clock if has_battery => (148.0, 34.0),
+        View::Clock => (108.0, 34.0),
+        View::Media => (230.0, 38.0),
+        View::Volume => (250.0, 38.0),
+        View::Power => (232.0, 38.0),
+        View::Dashboard => (348.0, 106.0),
+        View::Player => (372.0, 184.0),
+    }
+}
+
+/// The island's shape once a view has finished opening. Contents are placed in
+/// this, so they stay still while the island grows around them.
+pub fn target(view: View, has_battery: bool) -> Rect {
+    let (w, h) = size(view, has_battery);
+    pill(w, h)
+}
+
+/// Where the cover art goes, in views that show it.
+pub fn cover(view: View) -> Option<Rect> {
+    let p = target(view, false);
+    match view {
+        View::Media => Some(Rect::new(p.x + 7.0, p.y + 7.0, 24.0, 24.0)),
+        View::Player => Some(Rect::new(p.x + 20.0, p.y + 20.0, 66.0, 66.0)),
+        _ => None,
+    }
+}
+
+/// Where the sound bars go, in views that show them.
+pub fn bars(view: View) -> Option<Rect> {
+    let p = target(view, false);
+    match view {
+        View::Media => Some(Rect::new(p.x + 194.0, p.y + 10.0, 22.0, 18.0)),
+        View::Player => Some(Rect::new(p.x + 328.0, p.y + 43.0, 24.0, 20.0)),
+        _ => None,
     }
 }
 
@@ -47,7 +74,7 @@ pub fn pill(w: f32, h: f32) -> Rect {
 }
 
 pub fn corner_radius(h: f32) -> f32 {
-    (h / 2.0).min(30.0)
+    (h / 2.0).min(38.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,22 +86,22 @@ pub enum Control {
     Seek(f32),
 }
 
-const BUTTON: f32 = 34.0;
+const BUTTON: f32 = 44.0;
 
 /// Previous, play/pause and next, left to right.
 pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {
-    let y = pill.y + 107.0;
+    let y = pill.y + 128.0;
     let at = |dx: f32| Rect::new(pill.center_x() + dx - BUTTON / 2.0, y, BUTTON, BUTTON);
     [
-        (Control::Previous, at(-52.0)),
+        (Control::Previous, at(-58.0)),
         (Control::PlayPause, at(0.0)),
-        (Control::Next, at(52.0)),
+        (Control::Next, at(58.0)),
     ]
 }
 
 /// The visible progress line.
 pub fn progress_bar(pill: Rect) -> Rect {
-    Rect::new(pill.x + 60.0, pill.y + 90.0, pill.w - 120.0, 4.0)
+    Rect::new(pill.x + 22.0, pill.y + 104.0, pill.w - 44.0, 5.0)
 }
 
 pub fn hit(pill: Rect, point: (f32, f32)) -> Option<Control> {
@@ -104,8 +131,7 @@ mod tests {
     ];
 
     fn player() -> Rect {
-        let (w, h) = size(View::Player, false);
-        pill(w, h)
+        target(View::Player, false)
     }
 
     #[test]
@@ -114,7 +140,7 @@ mod tests {
             for to in ALL {
                 let (w0, h0) = size(from, false);
                 let (w1, h1) = size(to, false);
-                let (mut w, mut h) = (Spring::bouncy(w0), Spring::bouncy(h0));
+                let (mut w, mut h) = (Spring::fluid(w0), Spring::fluid(h0));
                 w.target = w1;
                 h.target = h1;
                 for _ in 0..240 {
@@ -137,6 +163,17 @@ mod tests {
         let bar = progress_bar(p);
         assert!(bar.y + bar.h + 6.0 <= b[0].y);
         assert!(bar.x > p.x && bar.x + bar.w < p.x + p.w);
+    }
+
+    #[test]
+    fn cover_and_bars_are_inside_their_view() {
+        for view in ALL {
+            let p = target(view, false);
+            for r in [cover(view), bars(view)].into_iter().flatten() {
+                assert!(r.x > p.x && r.x + r.w < p.x + p.w, "{view:?}");
+                assert!(r.y > p.y && r.y + r.h < p.y + p.h, "{view:?}");
+            }
+        }
     }
 
     #[test]

@@ -12,6 +12,11 @@ Notable changes to this project. The format follows
   uninstaller. It closes a running copy before updating.
 - App icon.
 
+### Changed
+
+- New look: pure black, with a soft glow in the colour of the album cover, larger
+  artwork and controls, and calmer motion.
+
 ### Fixed
 
 - The island no longer freezes half open while the right-click menu is showing.
