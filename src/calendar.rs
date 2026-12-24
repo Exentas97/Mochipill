@@ -30,6 +30,16 @@ pub fn weekday(year: i32, month: i32, day: i32) -> i32 {
     (day + 2 * m + 3 * (m + 1) / 5 + y + y / 4 - y / 100 + y / 400).rem_euclid(7)
 }
 
+// counts on by one every day
+pub fn number(date: Day) -> i32 {
+    let (y, m) = if date.month < 3 {
+        (date.year - 1, date.month + 12)
+    } else {
+        (date.year, date.month)
+    };
+    365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + date.day - 1
+}
+
 // the month `by` months away
 pub fn shifted(from: Day, by: i32) -> (i32, i32) {
     let months = from.year * 12 + from.month - 1 + by;

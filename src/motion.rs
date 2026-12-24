@@ -61,6 +61,7 @@ pub struct Motion {
     ticking: Spring,
     asking: Spring,
     weather: Spring,
+    quote: Spring,
     glass: Spring,
     colours: Spring,
     scene: Option<Scene>,
@@ -122,6 +123,7 @@ impl Motion {
             ticking: Spring::smooth(0.0),
             asking: Spring::smooth(0.0),
             weather: Spring::smooth(0.0),
+            quote: Spring::smooth(1.0),
             glass: Spring::gentle(0.0),
             colours: Spring::gentle(0.0),
             scene: None,
@@ -192,6 +194,7 @@ impl Motion {
         self.season = season.or(self.season);
         self.season_seen.target = on(season.is_some());
         self.weather.target = on(model.has_weather());
+        self.quote.target = on(model.settings.quote);
         if self.open == 0.0 {
             self.weather.value = self.weather.target;
         }
@@ -403,6 +406,7 @@ impl Motion {
             &mut self.ticking,
             &mut self.asking,
             &mut self.weather,
+            &mut self.quote,
             &mut self.glass,
             &mut self.colours,
             &mut self.scene_seen,
@@ -472,6 +476,7 @@ impl Motion {
             ticking: self.ticking.value,
             asking: self.asking.value,
             weather: self.weather.value,
+            quote: self.quote.value.clamp(0.0, 1.0),
             glass: self.glass.value.clamp(0.0, 1.0),
             colours: self.colours.value.clamp(0.0, 1.0),
             scene: self.scene,

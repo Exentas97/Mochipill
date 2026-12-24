@@ -299,6 +299,8 @@ pub fn timer_buttons() -> [Rect; 6] {
     ]
 }
 
+// height of the quote on the home page
+pub const QUOTE: f32 = 42.0;
 // height of the weather on the home page
 pub const WEATHER: f32 = 34.0;
 

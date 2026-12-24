@@ -12,6 +12,7 @@ pub mod media;
 pub mod model;
 pub mod motion;
 pub mod power;
+pub mod quotes;
 pub mod render;
 pub mod scene;
 pub mod season;

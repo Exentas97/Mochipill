@@ -529,16 +529,22 @@ impl Model {
     pub fn room(&self) -> Room {
         let battery = if self.battery.is_some() { 40.0 } else { 0.0 };
         let seconds = if self.settings.seconds { 18.0 } else { 0.0 };
+        let weather = if self.weather.is_some() {
+            layout::WEATHER
+        } else {
+            0.0
+        };
+        let quote = if self.settings.quote {
+            layout::QUOTE
+        } else {
+            0.0
+        };
         Room {
             clock: layout::USUAL.clock + battery + seconds,
             note: self.note_width.unwrap_or(layout::USUAL.note),
             rows: self.system_rows().len() as f32,
             clips: self.clips.len() as f32,
-            home: if self.weather.is_some() {
-                layout::WEATHER
-            } else {
-                0.0
-            },
+            home: weather + quote,
         }
     }
 

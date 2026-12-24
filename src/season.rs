@@ -1,4 +1,4 @@
-use crate::calendar::Day;
+use crate::calendar::{self, Day};
 use crate::scene::Scene;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,14 +49,8 @@ fn is_eid(day: Day) -> bool {
 
 // month and day in the counted islamic calendar
 fn islamic(date: Day) -> (i32, i32) {
-    let (y, m) = if date.month < 3 {
-        (date.year - 1, date.month + 12)
-    } else {
-        (date.year, date.month)
-    };
-    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + date.day - 1;
     // days since the first of muharram of year 1
-    let since = days - 227_320;
+    let since = calendar::number(date) - 227_320;
     let cycle = since.rem_euclid(10_631);
     let start = |year: i32| year * 354 + (3 + 11 * year) / 30;
     let year = (0..30).rev().find(|y| start(y + 1) - start(1) <= cycle);

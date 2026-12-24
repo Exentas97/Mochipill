@@ -51,6 +51,7 @@ use crate::model::{
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
+use crate::quotes;
 use crate::scene::Scene;
 use crate::season::Season;
 use crate::settings::ClockStyle;
@@ -64,6 +65,7 @@ const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
 const ORANGE: Color = [1.0, 0.62, 0.26, 1.0];
 const MOONLIGHT: Color = [0.72, 0.80, 1.0, 1.0];
+const SOFT_WHITE: Color = [0.86, 0.86, 0.88, 1.0];
 const SUN: Color = [1.0, 0.80, 0.30, 1.0];
 const MOON: Color = [0.80, 0.85, 1.0, 1.0];
 const RAIN: Color = [0.52, 0.76, 1.0, 1.0];
@@ -157,6 +159,7 @@ pub struct Frame<'a> {
     // before a restart
     pub asking: f32,
     pub weather: f32,
+    pub quote: f32,
     // 0 is obsidian
     pub glass: f32,
     // how visible the moving edge is
@@ -1501,7 +1504,19 @@ impl Renderer {
             let bar = Rect::new(row.x, row.y + 21.0, row.w, 4.0);
             self.meter(bar, value * part(LAST), WHITE, o)?;
         }
-        self.weather_row(f, p)
+        self.weather_row(f, p)?;
+        self.quote(f, p)
+    }
+
+    fn quote(&self, f: &Frame, p: Rect) -> Result<()> {
+        let (words, by) = quotes::of(f.model.today);
+        let t = arrive(f.open, LAST.0, LAST.1);
+        let o = f.opacity * t * f.quote;
+        let y = p.y + 96.0 + layout::WEATHER * f.weather + 8.0 * (1.0 - t);
+        let line = Rect::new(p.x + 25.0, y, p.w - 50.0, 20.0);
+        self.text(words, line, 13.0, NORMAL, LEFT, SOFT_WHITE, o)?;
+        let line = Rect::new(line.x, y + 18.0, line.w, 17.0);
+        self.text(by, line, 11.5, NORMAL, LEFT, GREY, o)
     }
 
     fn weather_row(&self, f: &Frame, p: Rect) -> Result<()> {

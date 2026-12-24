@@ -75,6 +75,7 @@ impl Menu {
             without.place = None;
             menu.item(weather, "Turn off", false, Action::Change(without))?;
         }
+        menu.switch(main, "Quote of the day", settings, |s| &mut s.quote)?;
         menu.switch(main, "Clipboard history", settings, |s| &mut s.clipboard)?;
         menu.switch(main, "Pause music when the PC locks", settings, |s| {
             &mut s.pause_when_locked
