@@ -17,7 +17,7 @@ small `.exe` that draws itself with native Windows APIs.
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
 | <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
 | <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
-| <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify and YouTube** pour into the island when you open them |
+| <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify, YouTube, Netflix, Discord and Steam** pour into the island when you open them |
 | <img src="docs/update.png" width="300" alt="Pink pill that says Update available"> | **Updates** itself when you click |
 | <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
 

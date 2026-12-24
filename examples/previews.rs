@@ -104,6 +104,9 @@ fn main() -> Result<()> {
         ("low-battery", View::Power, Some(low)),
         ("spotify", View::Connected, None),
         ("youtube", View::Connected, None),
+        ("netflix", View::Connected, None),
+        ("discord", View::Connected, None),
+        ("steam", View::Connected, None),
         ("update", View::Update, None),
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
@@ -119,6 +122,9 @@ fn main() -> Result<()> {
         match name {
             "spotify" => model.announce(Service::Spotify, NOW - 1.25),
             "youtube" => model.announce(Service::YouTube, NOW - 2.2),
+            "netflix" => model.announce(Service::Netflix, NOW - 2.2),
+            "discord" => model.announce(Service::Discord, NOW - 2.2),
+            "steam" => model.announce(Service::Steam, NOW - 2.2),
             "note" => {
                 let note = Note::new(Sign::Locked, "Caps Lock on");
                 model.note_width = Some(renderer.note_width(&note));

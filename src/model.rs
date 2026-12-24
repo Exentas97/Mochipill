@@ -42,6 +42,7 @@ const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
 // going back to a video tab looks the same as opening youtube
 const VIDEO_REST: f64 = 60.0;
+const TRAY_REST: f64 = 600.0;
 const HOME_REST: f64 = 2.0;
 // spotify swaps its window while loading
 const SPOTIFY_REST: f64 = 5.0;
@@ -212,6 +213,9 @@ pub fn speed_text(share: f32) -> String {
 pub enum Service {
     Spotify,
     YouTube,
+    Netflix,
+    Discord,
+    Steam,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,12 +226,21 @@ pub struct Open {
 }
 
 impl Service {
-    pub const ALL: [Self; 2] = [Self::Spotify, Self::YouTube];
+    pub const ALL: [Self; 5] = [
+        Self::Spotify,
+        Self::YouTube,
+        Self::Netflix,
+        Self::Discord,
+        Self::Steam,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Spotify => "Spotify",
             Self::YouTube => "YouTube",
+            Self::Netflix => "Netflix",
+            Self::Discord => "Discord",
+            Self::Steam => "Steam",
         }
     }
 
@@ -235,7 +248,9 @@ impl Service {
         match self {
             Self::Spotify => SPOTIFY_REST,
             Self::YouTube if home => HOME_REST,
-            Self::YouTube => VIDEO_REST,
+            Self::YouTube | Self::Netflix => VIDEO_REST,
+            // these two hide by the clock and come back all day
+            Self::Discord | Self::Steam => TRAY_REST,
         }
     }
 }
@@ -320,7 +335,7 @@ pub struct Model {
     locks: Option<Locks>,
     busy: [Busy; 2],
     connected: Option<(Service, f64)>,
-    closed: Option<[Option<f64>; 2]>,
+    closed: Option<[Option<f64>; Service::ALL.len()]>,
     pointer_inside: bool,
     pointer_changed_at: f64,
     expanded: bool,

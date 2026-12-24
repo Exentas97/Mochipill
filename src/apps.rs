@@ -30,17 +30,15 @@ extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
 }
 
 fn service_of(window: HWND) -> Option<Open> {
-    if let Some(home) = youtube(&title(window)?) {
-        return Some(Open {
-            service: Service::YouTube,
-            home,
-        });
+    let title = title(window)?;
+    let open = |service, home| Some(Open { service, home });
+    if let Some(home) = site(&title, "YouTube") {
+        return open(Service::YouTube, home);
     }
-    // window title is the song name, so check the exe
-    is_spotify(&program(window)?).then_some(Open {
-        service: Service::Spotify,
-        home: true,
-    })
+    if let Some(home) = site(&title, "Netflix") {
+        return open(Service::Netflix, home);
+    }
+    open(service_with(&program(window)?, &title)?, true)
 }
 
 fn title(window: HWND) -> Option<String> {
@@ -116,13 +114,22 @@ fn program(window: HWND) -> Option<String> {
     Some(String::from_utf16_lossy(&path[..len as usize]))
 }
 
-fn is_spotify(program: &str) -> bool {
+fn service_with(program: &str, title: &str) -> Option<Service> {
     let name = program.rsplit('\\').next().unwrap_or_default();
-    name.eq_ignore_ascii_case("spotify.exe")
+    match name.to_lowercase().as_str() {
+        // its title is the name of the song
+        "spotify.exe" => Some(Service::Spotify),
+        "discord.exe" | "discordptb.exe" | "discordcanary.exe" => Some(Service::Discord),
+        // games and small windows of steam have other titles
+        "steam.exe" | "steamwebhelper.exe" if title == "Steam" => Some(Service::Steam),
+        // windows runs store apps in here
+        "applicationframehost.exe" if title == "Netflix" => Some(Service::Netflix),
+        _ => None,
+    }
 }
 
-// some(true) on the start page, some(false) on a video
-fn youtube(title: &str) -> Option<bool> {
+// some(true) on the start page of a site, some(false) deeper in it
+fn site(title: &str, name: &str) -> Option<bool> {
     const BROWSERS: [&str; 8] = [
         "Google Chrome",
         "Brave",
@@ -144,21 +151,29 @@ fn youtube(title: &str) -> Option<bool> {
     } else {
         1
     };
-    let found = parts.by_ref().take(depth).any(is_youtube_page);
+    let found = parts
+        .by_ref()
+        .take(depth)
+        .any(|part| is_page_of(part, name));
     found.then(|| parts.next().is_none())
 }
 
-fn is_youtube_page(part: &str) -> bool {
+fn is_page_of(part: &str, name: &str) -> bool {
     let part = match part.split_once(") ") {
         Some((count, rest)) if count.starts_with('(') => rest,
         _ => part,
     };
-    part == "YouTube" || part.starts_with("YouTube and ")
+    let rest = part.strip_prefix(name);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(" and "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn youtube(title: &str) -> Option<bool> {
+        site(title, "YouTube")
+    }
 
     #[test]
     fn recognises_youtube_in_browser_titles() {
@@ -198,17 +213,32 @@ mod tests {
     }
 
     #[test]
-    fn recognises_spotify_by_its_program() {
-        assert!(is_spotify(
-            r"C:\Users\me\AppData\Roaming\Spotify\Spotify.exe"
-        ));
-        assert!(!is_spotify(r"C:\Spotify\SpotifyLauncher.exe"));
-        assert!(!is_spotify(""));
+    fn recognises_apps_by_their_program() {
+        let spotify = r"C:\Users\me\AppData\Roaming\Spotify\Spotify.exe";
+        assert_eq!(service_with(spotify, "A song"), Some(Service::Spotify));
+        assert_eq!(service_with(r"C:\Spotify\SpotifyLauncher.exe", ""), None);
+        assert_eq!(service_with("", ""), None);
+        let discord = r"C:\Users\me\AppData\Local\Discord\app-1.0\Discord.exe";
+        let title = "#general | My server - Discord";
+        assert_eq!(service_with(discord, title), Some(Service::Discord));
+        let steam = r"C:\Steam\bin\cef\steamwebhelper.exe";
+        assert_eq!(service_with(steam, "Steam"), Some(Service::Steam));
+        assert_eq!(service_with(steam, "Friends List"), None);
+        assert_eq!(service_with(r"C:\Windows\explorer.exe", "Steam"), None);
+    }
+
+    #[test]
+    fn recognises_netflix_in_a_browser() {
+        assert_eq!(site("Netflix - Brave", "Netflix"), Some(true));
+        let home = "Home - Netflix - Google Chrome";
+        assert_eq!(site(home, "Netflix"), Some(false));
+        let search = "netflix - Google Search - Google Chrome";
+        assert_eq!(site(search, "Netflix"), None);
     }
 
     #[test]
     fn looking_at_real_windows_works() {
-        assert!(open_services().len() <= 2);
+        assert!(open_services().len() <= Service::ALL.len());
     }
 
     #[test]

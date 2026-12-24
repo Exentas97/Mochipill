@@ -11,7 +11,8 @@ Notable changes to this project. The format follows
 - Installer with a Start menu shortcut, optional startup with Windows, and an
   uninstaller. It closes a running copy before updating.
 - App icon.
-- Opening Spotify or YouTube pours water into the island, green or red, which
+- Opening Spotify, YouTube, Netflix, Discord or Steam pours water into the island, in
+  its own colour, which
   splashes to both sides, fills it and glows around the logo.
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.

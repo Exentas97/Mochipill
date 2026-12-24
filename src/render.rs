@@ -1151,6 +1151,61 @@ impl Renderer {
                 let play = [at(10.1, 9.1), at(10.1, 14.9), at(15.1, 12.0)];
                 self.soft_polygon(&play, &self.brush(mark, opacity)?, 0.9 * scale)
             }
+            Service::Netflix => {
+                let side = self.brush(ink, 0.78 * opacity)?;
+                for x in [5.6, 14.6] {
+                    let bar = [(x, 2.6), (x + 3.8, 2.6), (x + 3.8, 21.4), (x, 21.4)];
+                    self.soft_polygon(&bar.map(|(x, y)| at(x, y)), &side, 0.0)?;
+                }
+                let ribbon = [(5.6, 2.6), (9.6, 2.6), (18.4, 21.4), (14.4, 21.4)];
+                let front = self.brush(ink, opacity)?;
+                self.soft_polygon(&ribbon.map(|(x, y)| at(x, y)), &front, 0.0)
+            }
+            Service::Discord => {
+                let half = [
+                    (10.4, 5.4),
+                    (9.5, 4.3),
+                    (6.4, 5.0),
+                    (4.6, 6.2),
+                    (2.4, 11.6),
+                    (1.7, 16.9),
+                    (4.0, 18.6),
+                    (6.6, 19.5),
+                    (7.9, 17.4),
+                ];
+                let right = half.iter().rev().map(|(x, y)| (24.0 - x, *y));
+                let face: Vec<_> = half
+                    .iter()
+                    .copied()
+                    .chain(right)
+                    .map(|(x, y)| at(x, y))
+                    .collect();
+                self.soft_polygon(&face, &self.brush(ink, opacity)?, 0.9 * scale)?;
+                for x in [8.4, 15.6] {
+                    let corner = at(x - 1.95, 10.3);
+                    let eye = Rect::new(corner.x, corner.y, 3.9 * scale, 4.3 * scale);
+                    self.fill(eye, 1.95 * scale, mark, opacity)?;
+                }
+                Ok(())
+            }
+            Service::Steam => {
+                let dot = |x: f32, y: f32, radius: f32, tint: Color| {
+                    let corner = at(x - radius, y - radius);
+                    let size = radius * 2.0 * scale;
+                    let r = Rect::new(corner.x, corner.y, size, size);
+                    self.fill(r, size / 2.0, tint, opacity)
+                };
+                dot(12.0, 12.0, 11.5, ink)?;
+                let arm = [at(3.0, 13.6), at(8.4, 16.0)];
+                self.line_through(&arm, 4.6 * scale, mark, opacity)?;
+                let arm = [at(8.4, 16.0), at(14.8, 9.6)];
+                self.line_through(&arm, 4.4 * scale, mark, opacity)?;
+                dot(8.4, 16.0, 3.3, mark)?;
+                dot(8.4, 16.0, 2.0, ink)?;
+                dot(15.4, 9.0, 4.4, mark)?;
+                dot(15.4, 9.0, 3.1, ink)?;
+                dot(15.4, 9.0, 2.0, mark)
+            }
         }
     }
 
@@ -2353,6 +2408,9 @@ fn brand(service: Service) -> [f32; 3] {
     match service {
         Service::Spotify => [0.118, 0.843, 0.376],
         Service::YouTube => [1.0, 0.0, 0.0],
+        Service::Netflix => [0.80, 0.03, 0.07],
+        Service::Discord => [0.345, 0.396, 0.949],
+        Service::Steam => [0.09, 0.40, 0.72],
     }
 }
 
@@ -2360,7 +2418,7 @@ fn brand(service: Service) -> [f32; 3] {
 fn ink(service: Service) -> Color {
     match service {
         Service::Spotify => BLACK,
-        Service::YouTube => WHITE,
+        _ => WHITE,
     }
 }
 
