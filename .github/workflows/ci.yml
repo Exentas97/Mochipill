@@ -25,3 +25,17 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+
+  installer:
+    name: Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./installer/build.ps1
+      - run: ./installer/test.ps1
+      # A test build for trying out changes. This does not publish a release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mochipill-test-build
+          path: dist
+          retention-days: 14

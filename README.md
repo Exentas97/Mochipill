@@ -24,10 +24,15 @@ island go through to the window behind it.
 
 ## Install
 
-Download `mochipill.exe` from the
-[latest release](https://github.com/Exentas97/Mochipill/releases/latest)
-and run it. There is no installer. The exe is not code-signed, so Windows
-SmartScreen may show a warning the first time.
+Get Mochipill from the
+[latest release](https://github.com/Exentas97/Mochipill/releases/latest):
+
+- **`mochipill-setup.exe`** (from v0.2.0) installs it for your account, with a
+  Start menu shortcut and an uninstaller. No administrator rights needed.
+- **`mochipill.exe`** is the portable version. Just run it.
+
+The files are not code-signed, so Windows SmartScreen may show a warning the
+first time.
 
 ## Usage
 
@@ -54,6 +59,9 @@ rustup toolchain install stable-x86_64-pc-windows-gnu
 cargo +stable-x86_64-pc-windows-gnu build --release
 ```
 
+To build the installer as well, install [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+and run `.\installer\build.ps1`. The result is placed in `dist`.
+
 ## Project layout
 
 | File | Purpose |
@@ -66,6 +74,7 @@ cargo +stable-x86_64-pc-windows-gnu build --release
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
 | `src/system.rs` | Clock, battery, CPU, RAM, startup |
+| `installer/` | Installer script, its build and its test |
 
 Run the tests with `cargo test`. After a visual change, update the pictures with
 `cargo run --example previews -- docs`.

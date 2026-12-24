@@ -11,8 +11,6 @@ jobs:
   release:
     runs-on: windows-latest
     env:
-      # Build the C runtime in, so the exe runs without extra installs.
-      RUSTFLAGS: -C target-feature=+crt-static
       GH_TOKEN: ${{ github.token }}
     defaults:
       run:
@@ -24,10 +22,13 @@ jobs:
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           test "v$version" = "$GITHUB_REF_NAME"
       - run: cargo test --locked
-      - run: cargo build --release --locked
+      - run: ./installer/build.ps1
+        shell: pwsh
+      - run: ./installer/test.ps1
+        shell: pwsh
       - name: Publish
         run: |
-          cd target/release
-          sha256sum mochipill.exe > mochipill.exe.sha256
+          cd dist
+          sha256sum mochipill-setup.exe mochipill.exe > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            mochipill.exe mochipill.exe.sha256
+            mochipill-setup.exe mochipill.exe SHA256SUMS.txt

@@ -11,4 +11,5 @@ Fixes are made for the latest release only.
 - It makes no network requests and collects no data.
 - It writes one registry value, under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and only when you turn on
-  *Start with Windows*. Turning it off removes the value.
+  *Start with Windows*, in the app or in the installer. Turning it off or
+  uninstalling removes the value.

@@ -42,4 +42,7 @@ For anything security related, follow [SECURITY.md](SECURITY.md) instead.
 2. Rename *Unreleased* in `CHANGELOG.md` to the version and date.
 3. Commit, then push a matching tag, for example `v0.2.0`.
 
-GitHub Actions builds the exe and publishes the release.
+GitHub Actions builds the app and the installer, and publishes the release.
+
+Every push also builds a test installer. Download `mochipill-test-build` from the
+run on the Actions page to try it before releasing.
