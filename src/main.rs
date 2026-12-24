@@ -52,7 +52,7 @@ const INSTALL_TIMEOUT: f64 = 60.0;
 const MENU_TIMER: usize = 1;
 const MENU_WAIT: u32 = 10;
 
-const IDLE_WAIT: u32 = 500;
+const IDLE_WAIT: u32 = 200;
 const BARS_WAIT: u32 = 33;
 const POINTER_WAIT: u32 = 50;
 
@@ -165,7 +165,7 @@ impl App {
         let mut model = Model::default();
         model.battery = system::battery();
         model.settings = Settings::load();
-        let motion = Motion::new(View::Clock, model.clock_width());
+        let motion = Motion::new(View::Clock, model.room());
         Ok(Self {
             hwnd,
             renderer: Renderer::new(place.dpi)?,
@@ -241,7 +241,7 @@ impl App {
 
     fn press(&mut self, now: f64) {
         let Some(point) = self.pointer() else { return };
-        let pill = layout::target(View::Volume, layout::CLOCK);
+        let pill = layout::target(View::Volume, layout::USUAL);
         if self.motion.shows(View::Volume) && layout::over_volume_bar(pill, point) {
             self.motion.dragging = true;
             unsafe { SetCapture(self.hwnd) };
@@ -251,7 +251,7 @@ impl App {
 
     fn drag(&mut self, now: f64) {
         let Some((x, _)) = self.pointer() else { return };
-        let level = layout::volume_at(layout::target(View::Volume, layout::CLOCK), x);
+        let level = layout::volume_at(layout::target(View::Volume, layout::USUAL), x);
         if let Some(volume) = self.model.change_volume(level, now) {
             self.audio.set_volume(volume);
         }
@@ -406,8 +406,11 @@ impl App {
         self.model.set_pointer(over || self.motion.dragging, now);
         self.model.tick(now);
 
+        self.model.set_locks(system::locks(), now);
+        let note = self.model.note();
+        self.model.note_width = note.map(|n| self.renderer.note_width(n));
         let view = self.model.view();
-        self.motion.aim(view, self.model.clock_width());
+        self.motion.aim(view, self.model.room());
         self.sensors.look(self.motion.is_open() && self.visible);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);

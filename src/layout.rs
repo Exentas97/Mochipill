@@ -3,8 +3,18 @@ use crate::model::View;
 pub const CANVAS_W: f32 = 400.0;
 pub const CANVAS_H: f32 = 256.0;
 pub const TOP: f32 = 10.0;
-// width of the clock pill with nothing but the time
-pub const CLOCK: f32 = 108.0;
+
+// how wide the pills are that depend on what is in them
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub clock: f32,
+    pub note: f32,
+}
+
+pub const USUAL: Room = Room {
+    clock: 108.0,
+    note: 180.0,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -28,14 +38,15 @@ impl Rect {
     }
 }
 
-pub fn size(view: View, clock: f32) -> (f32, f32) {
+pub fn size(view: View, room: Room) -> (f32, f32) {
     match view {
-        View::Clock => (clock, 34.0),
+        View::Clock => (room.clock, 34.0),
         View::Media => (230.0, 38.0),
         View::Song => (292.0, 56.0),
         View::Volume => (250.0, 38.0),
         View::Power => (196.0, 38.0),
         View::Connected => (250.0, 60.0),
+        View::Note => (room.note, 38.0),
         View::Update => (196.0, 38.0),
         View::Dashboard => (348.0, 106.0 + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
@@ -44,8 +55,8 @@ pub fn size(view: View, clock: f32) -> (f32, f32) {
     }
 }
 
-pub fn target(view: View, clock: f32) -> Rect {
-    let (w, h) = size(view, clock);
+pub fn target(view: View, room: Room) -> Rect {
+    let (w, h) = size(view, room);
     pill(top(view), w, h)
 }
 
@@ -79,8 +90,9 @@ fn distance_from_home(view: View) -> u8 {
         View::Song => 2,
         View::Volume => 3,
         View::Power => 4,
-        View::Update => 5,
-        View::Connected | View::Dashboard | View::Player | View::System | View::Calendar => 6,
+        View::Note => 5,
+        View::Update => 6,
+        View::Connected | View::Dashboard | View::Player | View::System | View::Calendar => 7,
     }
 }
 
@@ -92,10 +104,10 @@ pub fn rolls_up(from: View, to: View) -> bool {
 // vertical offsets of the old and the new view, t from 0 to 1
 pub fn roll(from: View, to: View, t: f32) -> (f32, f32) {
     if rolls_up(from, to) {
-        let h = size(from, CLOCK).1;
+        let h = size(from, USUAL).1;
         (-h * t, h * (1.0 - t))
     } else {
-        let h = size(to, CLOCK).1;
+        let h = size(to, USUAL).1;
         (h * t, -h * (1.0 - t))
     }
 }
@@ -109,7 +121,7 @@ pub fn top(view: View) -> f32 {
 }
 
 pub fn cover(view: View) -> Option<Rect> {
-    let p = target(view, CLOCK);
+    let p = target(view, USUAL);
     match view {
         View::Media => Some(Rect::new(p.x + 7.0, p.y + 7.0, 24.0, 24.0)),
         View::Song => Some(Rect::new(p.x + 9.0, p.y + 9.0, 38.0, 38.0)),
@@ -119,7 +131,7 @@ pub fn cover(view: View) -> Option<Rect> {
 }
 
 pub fn bars(view: View) -> Option<Rect> {
-    let p = target(view, CLOCK);
+    let p = target(view, USUAL);
     match view {
         View::Media => Some(Rect::new(p.x + 194.0, p.y + 10.0, 22.0, 18.0)),
         View::Song => Some(Rect::new(p.x + 252.0, p.y + 19.0, 22.0, 18.0)),
@@ -134,8 +146,8 @@ pub fn grown(width: f32, small: Rect, big: Rect) -> f32 {
 }
 
 // where the cover and sound bars wait inside a small pill that does not show them
-pub fn tucked_in(view: View, clock: f32) -> (Rect, Rect) {
-    let (w, h) = size(view, clock);
+pub fn tucked_in(view: View, room: Room) -> (Rect, Rect) {
+    let (w, h) = size(view, room);
     let p = pill(TOP, w, h);
     let middle = p.y + p.h / 2.0;
     (
@@ -222,7 +234,7 @@ pub fn tab(pill: Rect, offset: f32) -> Rect {
 
 // a big view without its tabs
 pub fn content(view: View) -> Rect {
-    let p = target(view, CLOCK);
+    let p = target(view, USUAL);
     Rect::new(p.x, p.y + STRIP, p.w, p.h - STRIP)
 }
 
@@ -304,7 +316,7 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 11] = [
+    const ALL: [View; 12] = [
         View::Clock,
         View::Media,
         View::Song,
@@ -312,6 +324,7 @@ mod tests {
         View::Power,
         View::Connected,
         View::Update,
+        View::Note,
         View::Dashboard,
         View::Player,
         View::System,
@@ -326,8 +339,8 @@ mod tests {
     fn every_transition_stays_inside_the_canvas() {
         for from in ALL {
             for to in ALL {
-                let (w0, h0) = size(from, CLOCK);
-                let (w1, h1) = size(to, CLOCK);
+                let (w0, h0) = size(from, USUAL);
+                let (w1, h1) = size(to, USUAL);
                 let (mut w, mut h) = (Spring::fluid(w0), Spring::fluid(h0));
                 let mut y = Spring::fluid(top(from));
                 y.target = top(to);
@@ -359,7 +372,7 @@ mod tests {
     #[test]
     fn cover_and_bars_are_inside_their_view() {
         for view in ALL {
-            let p = target(view, CLOCK);
+            let p = target(view, USUAL);
             for r in [cover(view), bars(view)].into_iter().flatten() {
                 assert!(r.x > p.x && r.x + r.w < p.x + p.w, "{view:?}");
                 assert!(r.y > p.y && r.y + r.h < p.y + p.h, "{view:?}");
@@ -369,7 +382,7 @@ mod tests {
 
     #[test]
     fn lower_edge_covers_the_requested_share() {
-        let p = target(View::Power, CLOCK);
+        let p = target(View::Power, USUAL);
         let end = |fraction| *lower_edge(p, 1.0, fraction).last().unwrap();
         let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1) < 0.1;
         let y = p.y + p.h - corner_radius(p.h);
@@ -433,7 +446,7 @@ mod tests {
     #[test]
     fn tabs_are_inside_and_found() {
         for view in [View::Dashboard, View::Player, View::System] {
-            let p = target(view, CLOCK);
+            let p = target(view, USUAL);
             for count in 1..=6 {
                 for i in 0..count {
                     let r = tab(p, tab_offset(i, count));
@@ -446,6 +459,6 @@ mod tests {
         let play = buttons(player())[1].1;
         assert!(play.y + play.h <= player().y + player().h);
         let cover = cover(View::Player).unwrap();
-        assert!(cover.y > tab(target(View::Player, CLOCK), 0.0).y + 22.0);
+        assert!(cover.y > tab(target(View::Player, USUAL), 0.0).y + 22.0);
     }
 }

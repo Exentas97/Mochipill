@@ -35,6 +35,10 @@ impl Menu {
         menu.switch(clock, "Seconds", settings, |s| &mut s.seconds)?;
         menu.line(clock)?;
         menu.choices(clock, settings, |s| &mut s.clock_style)?;
+        let notices = menu.group("Notices")?;
+        menu.switch(notices, "Caps Lock and Num Lock", settings, |s| {
+            &mut s.tell_locks
+        })?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)

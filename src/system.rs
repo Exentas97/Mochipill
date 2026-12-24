@@ -16,12 +16,15 @@ use windows::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VIRTUAL_KEY, VK_CAPITAL, VK_NUMLOCK,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
 
 use crate::calendar::Day;
-use crate::model::{Battery, Drive};
+use crate::model::{Battery, Drive, Locks};
 use crate::settings::Hours;
 
 pub fn now() -> f64 {
@@ -163,6 +166,14 @@ pub fn drives() -> [Option<Drive>; 2] {
             Some(Drive { letter, used, free })
         });
     [found.next(), found.next()]
+}
+
+pub fn locks() -> Locks {
+    let on = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0.into()) } & 1 != 0;
+    Locks {
+        caps: on(VK_CAPITAL),
+        num: on(VK_NUMLOCK),
+    }
 }
 
 #[derive(Default)]

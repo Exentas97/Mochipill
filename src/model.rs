@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::calendar::Day;
-use crate::layout;
+use crate::layout::{self, Room};
 use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::water;
@@ -9,6 +9,7 @@ use crate::water;
 // seconds
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
+const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
 const VOLUME_LINGER: f64 = 0.6;
@@ -29,6 +30,7 @@ pub enum View {
     Volume,
     Power,
     Connected,
+    Note,
     Update,
     Dashboard,
     Player,
@@ -183,6 +185,31 @@ pub enum Update {
     Installing,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    Locked,
+    Unlocked,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub sign: Sign,
+    pub text: String,
+}
+
+impl Note {
+    pub fn new(sign: Sign, text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self { sign, text }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Locks {
+    pub caps: bool,
+    pub num: bool,
+}
+
 #[derive(Default)]
 pub struct Model {
     pub media: Option<Media>,
@@ -193,6 +220,9 @@ pub struct Model {
     pub update: Update,
     pub settings: Settings,
     notice: Option<(View, f64)>,
+    note: Option<Note>,
+    pub note_width: Option<f32>,
+    locks: Option<Locks>,
     connected: Option<(Service, f64)>,
     closed: Option<[Option<f64>; 2]>,
     pointer_inside: bool,
@@ -332,10 +362,44 @@ impl Model {
         }
     }
 
-    pub fn clock_width(&self) -> f32 {
+    pub fn room(&self) -> Room {
         let battery = if self.battery.is_some() { 40.0 } else { 0.0 };
         let seconds = if self.settings.seconds { 18.0 } else { 0.0 };
-        layout::CLOCK + battery + seconds
+        Room {
+            clock: layout::USUAL.clock + battery + seconds,
+            note: self.note_width.unwrap_or(layout::USUAL.note),
+        }
+    }
+
+    pub fn tell(&mut self, note: Note, seconds: f64, now: f64) {
+        self.note = Some(note);
+        self.notice = Some((View::Note, now + seconds));
+    }
+
+    pub fn note(&self) -> Option<&Note> {
+        self.note.as_ref()
+    }
+
+    pub fn set_locks(&mut self, locks: Locks, now: f64) {
+        let Some(old) = self.locks.replace(locks) else {
+            return;
+        };
+        if !self.settings.tell_locks {
+            return;
+        }
+        for (name, was, is) in [
+            ("Caps Lock", old.caps, locks.caps),
+            ("Num Lock", old.num, locks.num),
+        ] {
+            if was != is {
+                let (sign, state) = if is {
+                    (Sign::Locked, "on")
+                } else {
+                    (Sign::Unlocked, "off")
+                };
+                self.tell(Note::new(sign, format!("{name} {state}")), LOCK_NOTICE, now);
+            }
+        }
     }
 
     pub fn pages(&self) -> Vec<View> {
@@ -703,5 +767,21 @@ mod tests {
         assert_eq!(read(2_400_000.0), "2.4 MB/s");
         assert_eq!(read(48_000_000.0), "48 MB/s");
         assert!(speed_share(9e9) <= 1.0);
+    }
+
+    #[test]
+    fn caps_lock_is_shown_when_it_changes() {
+        let locks = |caps| Locks { caps, num: true };
+        let mut m = Model::default();
+        m.set_locks(locks(true), 0.0);
+        assert_eq!(m.view(), View::Clock, "it was already on");
+        m.set_locks(locks(false), 1.0);
+        assert_eq!(m.view(), View::Note);
+        assert_eq!(m.note().unwrap().text, "Caps Lock off");
+        m.tick(5.0);
+        assert_eq!(m.view(), View::Clock);
+        m.settings.tell_locks = false;
+        m.set_locks(locks(true), 6.0);
+        assert_eq!(m.view(), View::Clock);
     }
 }

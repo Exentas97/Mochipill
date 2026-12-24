@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use island::calendar::Day;
 use island::layout;
-use island::model::{Art, Battery, Drive, Media, Model, Service, Stats, View, Volume};
+use island::model::{Art, Battery, Drive, Media, Model, Note, Service, Sign, Stats, View, Volume};
 use island::motion::Motion;
 use island::render::Renderer;
 use island::sensors::Readings;
@@ -85,26 +85,32 @@ fn main() -> Result<()> {
         ("spotify", View::Connected, None),
         ("youtube", View::Connected, None),
         ("update", View::Update, None),
+        ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
         ("system", View::System, None),
         ("calendar", View::Calendar, None),
     ] {
+        // a new one each time, so no text is still fading from the picture before
+        let mut renderer = Renderer::new(DPI)?;
         model.battery = battery;
         match name {
             "spotify" => model.announce(Service::Spotify, NOW - 1.25),
             "youtube" => model.announce(Service::YouTube, NOW - 2.2),
+            "note" => {
+                let note = Note::new(Sign::Locked, "Caps Lock on");
+                model.note_width = Some(renderer.note_width(&note));
+                model.tell(note, 2.0, NOW);
+            }
             _ => {}
         }
-        let clock = model.clock_width();
-        let (_, height) = layout::size(view, clock);
-        let mut motion = Motion::new(view, clock);
+        let room = model.room();
+        let (_, height) = layout::size(view, room);
+        let mut motion = Motion::new(view, room);
         motion.follow(&model, NOW, None);
         for _ in 0..120 {
             motion.step(1.0 / 60.0);
         }
-        // a new one each time, so no text is still fading from the picture before
-        let mut renderer = Renderer::new(DPI)?;
         renderer.draw(&motion.frame(&model, NOW, 0.7, "9:41 PM", "Friday, 25 December", None))?;
         let file = folder.join(format!("{name}.png"));
         save(&wic, &renderer, layout::top(view) + height, &file)?;

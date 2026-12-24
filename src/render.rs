@@ -46,7 +46,7 @@ use crate::anim::{arrive, ease};
 use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
-    accent, speed_text, track_time, Art, Battery, Media, Model, Service, View, SHARES,
+    accent, speed_text, track_time, Art, Battery, Media, Model, Note, Service, Sign, View, SHARES,
 };
 use crate::motion::{ARROWS, CLEARED, HOVERS, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
@@ -85,9 +85,13 @@ mod icon {
     pub const CALENDAR: &str = "\u{E787}";
     pub const LEFT: &str = "\u{E76B}";
     pub const RIGHT: &str = "\u{E76C}";
+    pub const LOCKED: &str = "\u{E72E}";
+    pub const UNLOCKED: &str = "\u{E785}";
     pub const DOWNLOAD: &str = "\u{E896}";
 }
 
+const NOTE_ICON: f32 = 15.0;
+const NOTE_GAP: f32 = 9.0;
 const DISPLAY_SIZE: f32 = 20.0;
 
 #[derive(Clone, Copy)]
@@ -175,7 +179,7 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
-    wording: [Wording; 6],
+    wording: [Wording; 8],
     now: f64,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
@@ -349,7 +353,7 @@ impl Renderer {
         self.halo(f, pill, radius)?;
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
-        let from = layout::target(f.from, f.model.clock_width());
+        let from = layout::target(f.from, f.model.room());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
             self.hairline(pill, radius)?;
@@ -390,7 +394,7 @@ impl Renderer {
     }
 
     fn contents(&self, f: &Frame, pill: Rect, old: f32, new: f32) -> Result<()> {
-        let place = |view| layout::target(view, f.model.clock_width());
+        let place = |view| layout::target(view, f.model.room());
         let (from, to, big) = (place(f.from), place(f.to), place(f.big));
         let rolling = f.leaving < 1.0;
         let into_big = rolling && !layout::is_small(f.to);
@@ -464,6 +468,7 @@ impl Renderer {
             View::Volume => self.volume(f, p),
             View::Power => self.power(f, p),
             View::Connected => self.connected(f, p),
+            View::Note => self.note(f, p),
             View::Update => self.update(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
@@ -511,7 +516,7 @@ impl Renderer {
     }
 
     fn grown(&self, f: &Frame) -> f32 {
-        let place = |view| layout::target(view, f.model.clock_width());
+        let place = |view| layout::target(view, f.model.room());
         layout::grown(f.width, place(f.to), place(f.big))
     }
 
@@ -643,6 +648,7 @@ impl Renderer {
 
     fn update_wording(&mut self, f: &Frame) {
         let media = f.model.seen_media();
+        let note = f.model.note();
         let words = [
             f.time.to_owned(),
             f.date.to_owned(),
@@ -652,6 +658,8 @@ impl Renderer {
             f.model
                 .battery
                 .map_or(String::new(), |b| format!("{}%", b.percent)),
+            note.map_or(String::new(), |n| n.text.clone()),
+            note.map_or(String::new(), |n| glyph(n.sign).to_owned()),
         ];
         let clock = clock_face(f.model.settings.clock_style);
         for (i, (wording, text)) in self.wording.iter_mut().zip(words).enumerate() {
@@ -737,7 +745,7 @@ impl Renderer {
     // where the clock pill draws the time
     fn clock_time(&self, f: &Frame) -> Result<Rect> {
         let battery = f.model.battery.is_some();
-        let p = layout::target(View::Clock, f.model.clock_width());
+        let p = layout::target(View::Clock, f.model.room());
         let w = self.in_clock_face(f, || self.text_width(f.time, 14.0))?;
         let x = if battery {
             p.x + 17.0
@@ -753,7 +761,7 @@ impl Renderer {
         };
         let t = announced(f);
         let artist = Rect::new(
-            layout::target(View::Song, layout::CLOCK).x + 59.0,
+            layout::target(View::Song, layout::USUAL).x + 59.0,
             layout::TOP + 28.0 + 8.0 * (1.0 - t),
             180.0,
             18.0,
@@ -1010,7 +1018,7 @@ impl Renderer {
             _ => Splash {
                 service,
                 since,
-                water: Water::new(layout::target(View::Connected, layout::CLOCK)),
+                water: Water::new(layout::target(View::Connected, layout::USUAL)),
                 bitmap: None,
             },
         };
@@ -1031,7 +1039,7 @@ impl Renderer {
         let Some(bitmap) = self.splash.as_ref().and_then(|s| s.bitmap.as_ref()) else {
             return;
         };
-        let x = layout::target(View::Connected, layout::CLOCK).x;
+        let x = layout::target(View::Connected, layout::USUAL).x;
         let snap = |v: f32| (v * self.scale).round() / self.scale;
         unsafe {
             let size = bitmap.GetSize();
@@ -1086,6 +1094,25 @@ impl Renderer {
                 },
             )
         }
+    }
+
+    pub fn note_width(&self, note: &Note) -> f32 {
+        const LONGEST: f32 = 300.0;
+        let text = self.text_width(&note.text, 13.5).unwrap_or(0.0);
+        (text + NOTE_ICON + NOTE_GAP + 40.0).min(LONGEST).ceil()
+    }
+
+    fn note(&self, f: &Frame, p: Rect) -> Result<()> {
+        let Some(note) = f.model.note() else {
+            return Ok(());
+        };
+        // stays in the middle while the pill still changes its width
+        let left = p.x + 20.0;
+        let at = Rect::new(left, p.y, NOTE_ICON, p.h);
+        self.icon(glyph(note.sign), at, NOTE_ICON, WHITE, f.opacity)?;
+        let x = left + NOTE_ICON + NOTE_GAP;
+        let at = Rect::new(x, p.y, p.x + p.w - 18.0 - x, p.h);
+        self.text(&note.text, at, 13.5, BOLD, LEFT, WHITE, f.opacity)
     }
 
     fn update(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -1990,6 +2017,13 @@ fn amount(bytes: u64) -> String {
     }
 }
 
+fn glyph(sign: Sign) -> &'static str {
+    match sign {
+        Sign::Locked => icon::LOCKED,
+        Sign::Unlocked => icon::UNLOCKED,
+    }
+}
+
 fn silence(f: &Frame) -> f32 {
     f.muted.max(1.0 - (f.volume * 100.0).clamp(0.0, 1.0))
 }
@@ -2009,7 +2043,7 @@ fn unchanged(old: &str, new: &str) -> Vec<bool> {
 // 0 for the music pill, 1 when it has grown for a new song
 fn announced(f: &Frame) -> f32 {
     if f.from == View::Song || f.to == View::Song {
-        let place = |view| layout::target(view, layout::CLOCK);
+        let place = |view| layout::target(view, layout::USUAL);
         layout::grown(f.width, place(View::Media), place(View::Song))
     } else {
         0.0
@@ -2018,8 +2052,8 @@ fn announced(f: &Frame) -> f32 {
 
 fn small_title(media: &Media, t: f32) -> Rect {
     let (small, large) = (
-        media_title(layout::target(View::Media, layout::CLOCK)),
-        layout::target(View::Song, layout::CLOCK),
+        media_title(layout::target(View::Media, layout::USUAL)),
+        layout::target(View::Song, layout::USUAL),
     );
     let up = if media.artist.is_empty() { 0.0 } else { 9.0 };
     let mix = |a: f32, b: f32| a + (b - a) * t;

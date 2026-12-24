@@ -56,11 +56,23 @@ impl Choice for bool {
         &[(true, "yes", "On"), (false, "no", "Off")];
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub hours: Hours,
     pub seconds: bool,
     pub clock_style: ClockStyle,
+    pub tell_locks: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            hours: Hours::Windows,
+            seconds: false,
+            clock_style: ClockStyle::Bold,
+            tell_locks: true,
+        }
+    }
 }
 
 fn read<T: Choice>(value: &str, into: &mut T) {
@@ -78,6 +90,7 @@ impl Settings {
                 "hours" => read(value, &mut s.hours),
                 "seconds" => read(value, &mut s.seconds),
                 "clock style" => read(value, &mut s.clock_style),
+                "caps lock notices" => read(value, &mut s.tell_locks),
                 _ => {}
             }
         }
@@ -90,6 +103,7 @@ impl Settings {
         line("hours", self.hours.key());
         line("seconds", self.seconds.key());
         line("clock style", self.clock_style.key());
+        line("caps lock notices", self.tell_locks.key());
         text
     }
 
@@ -122,6 +136,7 @@ mod tests {
             hours: Hours::TwentyFour,
             seconds: true,
             clock_style: ClockStyle::Serif,
+            tell_locks: false,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());
