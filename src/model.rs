@@ -99,6 +99,10 @@ impl Battery {
     pub fn is_low(&self) -> bool {
         !self.plugged_in && self.percent <= LOW_BATTERY
     }
+
+    pub fn is_full(&self) -> bool {
+        self.plugged_in && self.percent >= 100
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -286,7 +290,9 @@ impl Model {
 
     pub fn set_battery(&mut self, battery: Option<Battery>, now: f64) {
         if let (Some(old), Some(new)) = (self.battery, battery) {
-            if old.plugged_in != new.plugged_in || (new.is_low() && !old.is_low()) {
+            let filled = new.is_full() && !old.is_full();
+            let changed = old.plugged_in != new.plugged_in;
+            if changed || filled || (new.is_low() && !old.is_low()) {
                 self.notice = Some((View::Power, now + POWER_NOTICE));
             }
         }
@@ -782,6 +788,24 @@ mod tests {
         assert_eq!(m.view(), View::Clock);
         m.settings.tell_locks = false;
         m.set_locks(locks(true), 6.0);
+        assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn a_full_battery_is_announced_once() {
+        let battery = |percent| {
+            Some(Battery {
+                percent,
+                plugged_in: true,
+            })
+        };
+        let mut m = Model::default();
+        m.set_battery(battery(99), 0.0);
+        assert_eq!(m.view(), View::Clock);
+        m.set_battery(battery(100), 1.0);
+        assert_eq!(m.view(), View::Power);
+        m.tick(60.0);
+        m.set_battery(battery(100), 61.0);
         assert_eq!(m.view(), View::Clock);
     }
 }

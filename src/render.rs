@@ -836,6 +836,7 @@ impl Renderer {
         };
         let tint = charge_tint(battery);
         let label = match (battery.plugged_in, battery.is_low()) {
+            _ if battery.is_full() => "Fully charged",
             (true, _) => "Charging",
             (_, true) => "Low battery",
             _ => "On battery",
