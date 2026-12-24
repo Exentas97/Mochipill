@@ -95,16 +95,24 @@ fn busiest(rows: &[(String, f64)]) -> f32 {
     (most / 100.0).min(1.0) as f32
 }
 
-// celsius, of the hottest one
-pub fn temperature() -> Option<f32> {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Card {
+    // celsius, of the hottest one
+    pub degrees: Option<f32>,
+    pub fan_rpm: Option<f32>,
+}
+
+pub fn card() -> Card {
     let mut found = [D3DKMT_ADAPTERINFO::default(); 16];
     let mut list = D3DKMT_ENUMADAPTERS2 {
         NumAdapters: found.len() as u32,
         pAdapters: found.as_mut_ptr(),
     };
-    let mut hottest = None;
+    let mut card = Card::default();
     unsafe {
-        D3DKMTEnumAdapters2(&mut list).ok().ok()?;
+        if D3DKMTEnumAdapters2(&mut list).is_err() {
+            return card;
+        }
         for adapter in &found[..list.NumAdapters as usize] {
             let mut data = D3DKMT_ADAPTER_PERFDATA::default();
             let mut ask = D3DKMT_QUERYADAPTERINFO {
@@ -120,11 +128,35 @@ pub fn temperature() -> Option<f32> {
             // in tenths, and 0 when the driver does not say
             if known && data.Temperature > 0 {
                 let degrees = data.Temperature as f32 / 10.0;
-                hottest = Some(hottest.unwrap_or(0.0_f32).max(degrees));
+                card.degrees = Some(card.degrees.unwrap_or(0.0).max(degrees));
+            }
+            if known && data.FanRPM > 0 {
+                let rpm = data.FanRPM as f32;
+                card.fan_rpm = Some(card.fan_rpm.unwrap_or(0.0).max(rpm));
             }
         }
     }
-    hottest
+    card
+}
+
+// the hottest place the board itself reports, usually around the processor
+pub struct Zones(Option<Counter>);
+
+impl Zones {
+    pub fn open() -> Self {
+        let path = w!("\\Thermal Zone Information(*)\\High Precision Temperature");
+        Self(Counter::new(path))
+    }
+
+    pub fn degrees(&self) -> Option<f32> {
+        let zones = self.0.as_ref()?.read();
+        let tenths = zones.into_iter().map(|(_, value)| value as f32);
+        let degrees = tenths.map(|kelvin| kelvin / 10.0 - 273.15);
+        // some boards make things up
+        degrees
+            .filter(|d| (5.0..125.0).contains(d))
+            .max_by(f32::total_cmp)
+    }
 }
 
 #[cfg(test)]
@@ -147,7 +179,9 @@ mod tests {
     fn asking_a_computer_without_a_gpu_is_fine() {
         let gpu = Gpu::open();
         std::thread::sleep(std::time::Duration::from_millis(120));
-        let (load, degrees) = (gpu.load(), temperature());
+        let (load, degrees) = (gpu.load(), card().degrees);
+        let zone = Zones::open().degrees();
+        println!("zone {zone:?}, card {:?}", card());
         println!("load {load:?}, {degrees:?} degrees");
         assert!(load.map_or(true, |l| (0.0..=1.0).contains(&l)));
         assert!(degrees.map_or(true, |d| (1.0..150.0).contains(&d)));

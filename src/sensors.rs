@@ -5,7 +5,7 @@ use std::time::Duration;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 
-use crate::gpu::{self, Gpu};
+use crate::gpu::{self, Card, Gpu, Zones};
 use crate::model::Drive;
 use crate::system::{self, now};
 
@@ -18,7 +18,8 @@ pub struct Readings {
     // bytes per second, down and up
     pub network: [f32; 2],
     pub gpu: Option<f32>,
-    pub gpu_degrees: Option<f32>,
+    pub card: Card,
+    pub zone_degrees: Option<f32>,
 }
 
 // reads the slow things on its own thread, and only while someone is looking
@@ -36,13 +37,15 @@ impl Sensors {
         std::thread::spawn(move || {
             let mut network = Network::default();
             let mut graphics = None;
+            let mut zones = None;
             while let Ok(mut on) = changes.recv() {
                 while on {
                     let new = Readings {
                         drives: system::drives(),
                         network: network.speed(),
                         gpu: graphics.get_or_insert_with(Gpu::open).load(),
-                        gpu_degrees: gpu::temperature(),
+                        card: gpu::card(),
+                        zone_degrees: zones.get_or_insert_with(Zones::open).degrees(),
                     };
                     *shared.lock().unwrap() = new;
                     wake();
@@ -53,6 +56,7 @@ impl Sensors {
                     }
                 }
                 graphics = None;
+                zones = None;
             }
         });
         Self {

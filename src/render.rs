@@ -47,7 +47,7 @@ use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
     accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
-    Note, Service, Sign, View, SHARES, TIMER_STEPS,
+    Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
@@ -2504,17 +2504,14 @@ fn amount(bytes: u64) -> String {
 
 // name, value and how full the bar is, below 0 without one
 fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
-    let [cpu, memory, first, second, down, up, gpu, degrees, charge] = f.stats;
+    let [cpu, memory, first, second, down, up, gpu, degrees, charge, zone, fan] = f.stats;
     let percent = |share: f32| format!("{:.0}%", share * 100.0);
+    let celsius = |share: f32| format!("{:.0}\u{b0}C", share * 100.0);
     let (name, value, share) = match cell {
         Fact::Cpu => ("CPU", percent(cpu), cpu),
         Fact::Memory => ("RAM", percent(memory), memory),
         Fact::Gpu => ("GPU", percent(gpu), gpu),
-        Fact::GpuHeat => (
-            "GPU heat",
-            format!("{:.0}\u{b0}C", degrees * 100.0),
-            degrees,
-        ),
+        Fact::GpuHeat => ("GPU heat", celsius(degrees), degrees),
         Fact::Download => ("Download", speed_text(down), down),
         Fact::Upload => ("Upload", speed_text(up), up),
         Fact::Drive(i) => {
@@ -2531,6 +2528,11 @@ fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
                 None => String::new(),
             };
             ("Battery", percent(charge) + &more, charge)
+        }
+        Fact::ZoneHeat => ("Board heat", celsius(zone), zone),
+        Fact::Fan => {
+            let rpm = (fan * FASTEST_FAN / 10.0).round() * 10.0;
+            ("GPU fan", format!("{rpm:.0} rpm"), fan)
         }
         Fact::Uptime => {
             let minutes = f.model.stats.uptime_minutes;

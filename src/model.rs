@@ -163,9 +163,11 @@ pub enum Fact {
     Upload,
     Battery,
     Uptime,
+    ZoneHeat,
+    Fan,
 }
 
-pub const SHARES: usize = 9;
+pub const SHARES: usize = 11;
 
 impl Stats {
     // everything that is drawn as a bar
@@ -173,7 +175,9 @@ impl Stats {
         let [first, second] = self.sensors.drives.map(|d| d.map_or(0.0, |d| d.used));
         let [down, up] = self.sensors.network.map(speed_share);
         let gpu = self.sensors.gpu.unwrap_or(0.0);
-        let degrees = self.sensors.gpu_degrees.unwrap_or(0.0) / 100.0;
+        let zone = self.sensors.zone_degrees.unwrap_or(0.0) / 100.0;
+        let fan = self.sensors.card.fan_rpm.unwrap_or(0.0) / FASTEST_FAN;
+        let degrees = self.sensors.card.degrees.unwrap_or(0.0) / 100.0;
         [
             self.cpu,
             self.memory,
@@ -184,11 +188,14 @@ impl Stats {
             gpu,
             degrees,
             self.charge,
+            zone,
+            fan,
         ]
     }
 }
 
 // a gigabit fills the bar, and slow connections still show something
+pub const FASTEST_FAN: f32 = 4000.0;
 const GIGABIT: f32 = 125_000_000.0;
 
 fn speed_share(bytes: f32) -> f32 {
@@ -532,7 +539,9 @@ impl Model {
     pub fn system_rows(&self) -> Vec<Vec<Fact>> {
         let sensors = &self.stats.sensors;
         let gpu = sensors.gpu.map(|_| Fact::Gpu);
-        let heat = sensors.gpu_degrees.map(|_| Fact::GpuHeat);
+        let heat = sensors.card.degrees.map(|_| Fact::GpuHeat);
+        let zone = sensors.zone_degrees.map(|_| Fact::ZoneHeat);
+        let fan = sensors.card.fan_rpm.map(|_| Fact::Fan);
         let drives = (0..2).filter(|&i| sensors.drives[i].is_some());
         let rows = [
             vec![Fact::Cpu, Fact::Memory],
@@ -540,6 +549,7 @@ impl Model {
             drives.map(Fact::Drive).collect(),
             vec![Fact::Download, Fact::Upload],
             self.battery.map(|_| Fact::Battery).into_iter().collect(),
+            zone.into_iter().chain(fan).collect(),
             vec![Fact::Uptime],
         ];
         rows.into_iter().filter(|r| !r.is_empty()).collect()

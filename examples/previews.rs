@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use island::calendar::Day;
+use island::gpu::Card;
 use island::layout;
 use island::model::{Art, Battery, Drive, Media, Model, Note, Service, Sign, Stats, View, Volume};
 use island::motion::Motion;
@@ -77,7 +78,11 @@ fn main() -> Result<()> {
         sensors: Readings {
             network: [2.4e6, 3.1e5],
             gpu: Some(0.37),
-            gpu_degrees: Some(52.0),
+            card: Card {
+                degrees: Some(52.0),
+                fan_rpm: Some(1240.0),
+            },
+            zone_degrees: Some(47.0),
             drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
                 let free = gb << 30;
                 Some(Drive { letter, used, free })

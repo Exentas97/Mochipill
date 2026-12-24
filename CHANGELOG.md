@@ -16,8 +16,8 @@ Notable changes to this project. The format follows
   splashes to both sides, fills it and glows around the logo.
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
-- Tabs in the open island, and a system page with CPU, RAM, GPU use and
-  temperature, free disk space, internet speed, battery time left and how long
+- Tabs in the open island, and a system page with CPU, RAM, GPU use,
+  temperature and fan, the heat of the board, free disk space, internet speed, battery time left and how long
   the computer has been running.
 - A notice when the battery is fully charged.
 - Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
