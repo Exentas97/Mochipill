@@ -45,6 +45,7 @@ impl Menu {
         menu.switch(notices, "Finished downloads", settings, |s| {
             &mut s.tell_downloads
         })?;
+        menu.switch(main, "Clipboard history", settings, |s| &mut s.clipboard)?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)

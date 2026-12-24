@@ -64,6 +64,7 @@ pub struct Settings {
     pub tell_locks: bool,
     pub tell_busy: bool,
     pub tell_downloads: bool,
+    pub clipboard: bool,
 }
 
 impl Default for Settings {
@@ -75,6 +76,7 @@ impl Default for Settings {
             tell_locks: true,
             tell_busy: true,
             tell_downloads: true,
+            clipboard: true,
         }
     }
 }
@@ -97,6 +99,7 @@ impl Settings {
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
                 "download notices" => read(value, &mut s.tell_downloads),
+                "clipboard history" => read(value, &mut s.clipboard),
                 _ => {}
             }
         }
@@ -112,6 +115,7 @@ impl Settings {
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
         line("download notices", self.tell_downloads.key());
+        line("clipboard history", self.clipboard.key());
         text
     }
 
@@ -147,6 +151,7 @@ mod tests {
             tell_locks: false,
             tell_busy: false,
             tell_downloads: false,
+            clipboard: false,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());

@@ -25,6 +25,9 @@ pub const SLEEP: usize = 7;
 pub const RESTART: usize = 8;
 pub const CANCEL: usize = 9;
 pub const SURE: usize = 10;
+const CLIPS_FADE: f64 = 0.6;
+const MOST_CLIPS: usize = 5;
+pub const CLEAR: usize = MOST_CLIPS;
 const NONE: usize = usize::MAX;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
@@ -54,6 +57,7 @@ pub enum View {
     System,
     Calendar,
     Tools,
+    Clipboard,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -323,6 +327,15 @@ pub struct Model {
     // the timer just ended
     pub ring: bool,
     pub asks_restart: bool,
+    // newest first, and only ever kept in memory
+    pub clips: Vec<String>,
+    // which of them is on the clipboard now
+    pub clip: Option<usize>,
+    pub clips_added: usize,
+    // still fading away
+    pub clips_going: Vec<String>,
+    clips_gone_at: f64,
+    pub to_copy: Option<String>,
     // what the window should do next
     pub wish: Option<Power>,
     held: bool,
@@ -453,6 +466,9 @@ impl Model {
             self.month = 0;
             self.asks_restart = false;
         }
+        if now >= self.clips_gone_at {
+            self.clips_going.clear();
+        }
         if self.timer.ran_out(now) {
             self.ring = true;
             self.tell(Note::new(Sign::Bell, "Time is up"), TIMER_NOTICE, now);
@@ -469,6 +485,7 @@ impl Model {
             clock: layout::USUAL.clock + battery + seconds,
             note: self.note_width.unwrap_or(layout::USUAL.note),
             rows: self.system_rows().len() as f32,
+            clips: self.clips.len() as f32,
         }
     }
 
@@ -546,16 +563,19 @@ impl Model {
 
     pub fn pages(&self) -> Vec<View> {
         let player = self.media.is_some().then_some(View::Player);
-        player
-            .into_iter()
-            .chain([View::Dashboard, View::System, View::Calendar, View::Tools])
-            .collect()
+        let pages = [View::Dashboard, View::System, View::Calendar, View::Tools];
+        let clipboard = self.settings.clipboard.then_some(View::Clipboard);
+        player.into_iter().chain(pages).chain(clipboard).collect()
     }
 
     // what can be pressed on the open page, besides the player
     pub fn spots(&self) -> Vec<(usize, Rect)> {
         let rects = match self.view() {
             View::Calendar => layout::month_arrows().to_vec(),
+            View::Clipboard if !self.clips.is_empty() => {
+                let rows = (0..self.clips.len()).map(layout::clip_row).enumerate();
+                return rows.chain([(CLEAR, layout::clear_button())]).collect();
+            }
             View::Tools => {
                 let timer = layout::timer_buttons().into_iter().enumerate();
                 let power = layout::power_buttons().into_iter();
@@ -582,6 +602,12 @@ impl Model {
     pub fn press(&mut self, spot: usize, now: f64) {
         match (self.view(), spot) {
             (View::Calendar, _) => self.month += [-1, 1][spot],
+            (View::Clipboard, CLEAR) => {
+                self.clips_going = std::mem::take(&mut self.clips);
+                self.clips_gone_at = now + CLIPS_FADE;
+                self.clip = None;
+            }
+            (View::Clipboard, _) => self.to_copy = self.clips.get(spot).cloned(),
             (View::Tools, 0..=3) => {
                 let minutes = f64::from(TIMER_STEPS[spot]);
                 self.timer.add(minutes * 60.0, now);
@@ -598,6 +624,27 @@ impl Model {
             }
             _ => {}
         }
+    }
+
+    pub fn copied(&mut self, text: Option<String>) {
+        let Some(text) = text.filter(|_| self.settings.clipboard) else {
+            self.clip = None;
+            return;
+        };
+        self.clip = self.clips.iter().position(|clip| *clip == text);
+        if self.clip.is_none() {
+            self.clips_going.clear();
+            self.clips.insert(0, text);
+            self.clips.truncate(MOST_CLIPS);
+            self.clip = Some(0);
+            self.clips_added += 1;
+        }
+    }
+
+    pub fn forget_clips(&mut self) {
+        self.clips.clear();
+        self.clips_going.clear();
+        self.clip = None;
     }
 
     pub fn turn_to(&mut self, page: View) {
@@ -1092,5 +1139,33 @@ mod tests {
         click(&mut m, right);
         assert_eq!(m.wish, None, "a double click only cancels");
         assert!(!m.asks_restart);
+    }
+
+    #[test]
+    fn remembers_the_last_few_copied_texts() {
+        let mut m = Model::default();
+        for text in ["a", "b", "c", "d", "e", "f"] {
+            m.copied(Some(text.to_owned()));
+        }
+        assert_eq!(m.clips, ["f", "e", "d", "c", "b"]);
+        m.copied(Some("d".to_owned()));
+        assert_eq!((m.clips.len(), m.clip), (5, Some(2)), "stays where it was");
+        m.copied(None);
+        assert_eq!(
+            (m.clips.len(), m.clip),
+            (5, None),
+            "a picture or a password"
+        );
+        m.expand();
+        m.turn_to(View::Clipboard);
+        m.press(1, 0.0);
+        assert_eq!(m.to_copy.as_deref(), Some("e"));
+        m.press(CLEAR, 0.0);
+        assert!(m.clips.is_empty());
+        m.tick(1.0);
+        assert!(m.clips_going.is_empty(), "really gone");
+        m.settings.clipboard = false;
+        m.copied(Some("x".to_owned()));
+        assert!(m.clips.is_empty() && !m.pages().contains(&View::Clipboard));
     }
 }

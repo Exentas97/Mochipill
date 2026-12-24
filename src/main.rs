@@ -9,6 +9,7 @@ use std::sync::mpsc::Receiver;
 use island::anim::{frame_time, Spring};
 use island::apps;
 use island::audio::{self, Audio};
+use island::clipboard;
 use island::downloads;
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
@@ -33,6 +34,7 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
@@ -46,16 +48,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
     SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow, IDC_ARROW,
     MB_ICONASTERISK, MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE,
-    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP,
-    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
 const INSTALL_TIMEOUT: f64 = 60.0;
 
 const MENU_TIMER: usize = 1;
+const CLIPBOARD_TRIES: u32 = 10;
 const MENU_WAIT: u32 = 10;
 
 const IDLE_WAIT: u32 = 200;
@@ -69,6 +72,7 @@ enum Event {
     Press,
     Released,
     Click,
+    Copied,
     Scroll(f32),
     DisplayChanged,
 }
@@ -86,6 +90,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_CAPTURECHANGED => Event::Released,
         WM_LBUTTONDOWN => Event::Press,
         WM_LBUTTONUP => Event::Click,
+        WM_CLIPBOARDUPDATE => Event::Copied,
         WM_MOUSEWHEEL => Event::Scroll(f32::from((wparam.0 >> 16) as i16) / 120.0),
         WM_DISPLAYCHANGE | WM_DPICHANGED => Event::DisplayChanged,
         WM_RBUTTONUP => {
@@ -147,6 +152,7 @@ struct App {
     cpu: CpuMeter,
     updater: Updater,
     sensors: Sensors,
+    clipboard_tries: u32,
     downloads: Receiver<PathBuf>,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
@@ -166,6 +172,7 @@ struct App {
 impl App {
     fn new(hwnd: HWND, place: Placement) -> Result<Self> {
         let raw = hwnd.0 as isize;
+        let _ = unsafe { AddClipboardFormatListener(hwnd) };
         let wake = move || unsafe {
             let _ = PostMessageW(HWND(raw as *mut _), WM_WAKE, WPARAM(0), LPARAM(0));
         };
@@ -183,6 +190,7 @@ impl App {
             cpu: CpuMeter::default(),
             updater: Updater::start(wake),
             sensors: Sensors::start(wake),
+            clipboard_tries: 0,
             downloads: downloads::watch(wake),
             update_seen: None,
             install_started: 0.0,
@@ -231,6 +239,7 @@ impl App {
             Event::Press => self.press(now),
             Event::Released => self.motion.dragging = false,
             Event::Click => self.click(now),
+            Event::Copied => self.clipboard_tries = CLIPBOARD_TRIES,
             Event::Scroll(steps) => self.scroll(steps, now),
             Event::DisplayChanged => {
                 self.place = Placement::on_primary_monitor()?;
@@ -296,6 +305,9 @@ impl App {
         }
         if let Some(spot) = self.model.spot_at(point) {
             self.model.press(spot, now);
+            if let Some(text) = self.model.to_copy.take() {
+                let _ = clipboard::write(self.hwnd, &text);
+            }
             if let Some(wish) = self.model.wish.take() {
                 std::thread::spawn(move || power::run(wish));
             }
@@ -354,6 +366,9 @@ impl App {
             Action::Change(settings) => {
                 settings.save();
                 self.model.settings = settings;
+                if !self.model.settings.clipboard {
+                    self.model.forget_clips();
+                }
                 self.next_clock = 0.0;
             }
         }
@@ -415,6 +430,15 @@ impl App {
         self.last_frame = now;
         if now >= self.next_clock {
             self.check_clock(now);
+        }
+        // another program can still have it open
+        if self.clipboard_tries > 0 && self.model.settings.clipboard {
+            self.clipboard_tries -= 1;
+            if let Ok(text) = clipboard::read(self.hwnd) {
+                self.clipboard_tries = 0;
+                self.model.copied(text);
+                self.dirty = true;
+            }
         }
         if now >= self.next_slow_check {
             self.slow_checks(now);

@@ -49,7 +49,7 @@ use crate::model::{
     accent, minutes_text, speed_text, track_time, Art, Battery, Fact, Media, Model, Note, Service,
     Sign, View, SHARES, TIMER_STEPS,
 };
-use crate::model::{CANCEL, LOCK, RESTART, SLEEP, SURE};
+use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::system;
@@ -88,6 +88,9 @@ mod icon {
     pub const LOCK: &str = "\u{E72E}";
     pub const SLEEP: &str = "\u{E708}";
     pub const POWER: &str = "\u{E7E8}";
+    pub const CLIPBOARD: &str = "\u{E77F}";
+    pub const CLEAR: &str = "\u{E74D}";
+    pub const TICK: &str = "\u{E73E}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
     pub const RESET: &str = "\u{E72C}";
@@ -142,6 +145,11 @@ pub struct Frame<'a> {
     pub ticking: f32,
     // before a restart
     pub asking: f32,
+    // row of the tick, how visible it is, and rows still on their way down
+    pub clip: f32,
+    pub clip_seen: f32,
+    pub clips_moved: f32,
+    pub clips_gone: f32,
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -469,7 +477,8 @@ impl Renderer {
             drawn
         };
         self.shift(0.0);
-        if f.view == View::Connected {
+        let growing = f.open >= 1.0 && f.height < big.h - 0.5;
+        if f.view == View::Connected || growing {
             return self.inside(pill, layout::corner_radius(pill.h), rest);
         }
         rest()
@@ -494,6 +503,7 @@ impl Renderer {
             View::System => self.system(f, p),
             View::Calendar => self.calendar(f, p),
             View::Tools => self.tools(f, p),
+            View::Clipboard => self.clipboard(f, p),
         }
     }
 
@@ -597,6 +607,10 @@ impl Renderer {
 
     // shrinks and fades with the pill, so its edge never cuts through anything
     fn fitted(&self, f: &Frame, p: Rect, draw: impl FnOnce(&Frame) -> Result<()>) -> Result<()> {
+        // once it is open, a page that gets longer is uncovered instead
+        if f.open >= 1.0 && f.swapped >= 1.0 {
+            return draw(f);
+        }
         let scale = (f.width / p.w)
             .min(f.height / (p.h + layout::STRIP))
             .min(1.0);
@@ -1261,6 +1275,7 @@ impl Renderer {
                 View::System => icon::SYSTEM,
                 View::Calendar => icon::CALENDAR,
                 View::Tools => icon::TIMER,
+                View::Clipboard => icon::CLIPBOARD,
                 _ => icon::HOME,
             };
             let at = layout::tab(pill, offset);
@@ -1360,6 +1375,42 @@ impl Renderer {
                 )?;
             }
             self.power_row(f)
+        })
+    }
+
+    fn clipboard(&self, f: &Frame, p: Rect) -> Result<()> {
+        self.fitted(f, p, |f| {
+            let t = arrive(f.open, TITLE.0, TITLE.1);
+            let o = f.opacity * t;
+            let title = Rect::new(p.x + 24.0, p.y + 12.0 + 6.0 * (1.0 - t), 200.0, 22.0);
+            self.text("Copied", title, 14.0, BOLD, LEFT, WHITE, o)?;
+            let seen = ease((f.clips_gone - 0.5) / 0.5);
+            let r = slid(layout::clip_row(0), 10.0);
+            self.text("Nothing yet", r, 13.0, NORMAL, LEFT, GREY, o * seen)?;
+            let o = o * (1.0 - ease(f.clips_gone / 0.5));
+            let hover = f.hover[PAGE + CLEAR];
+            let clear = layout::clear_button();
+            self.fill(clear, clear.h / 2.0, [1.0, 1.0, 1.0, 0.13], o * hover)?;
+            self.icon(icon::CLEAR, clear, 13.0, mixed(GREY, WHITE, hover), o)?;
+
+            let clips = f.model.clips.iter().chain(&f.model.clips_going);
+            for (i, clip) in clips.enumerate() {
+                let start = 0.18 + 0.05 * i as f32;
+                let t = arrive(f.open, start, start + 0.4);
+                let new = if i == 0 { 1.0 + f.clips_moved } else { 1.0 };
+                let o = f.opacity * t * new.clamp(0.0, 1.0) * (1.0 - ease(f.clips_gone / 0.5));
+                let mut r = layout::clip_row(i);
+                r.y += 8.0 * (1.0 - t) + f.clips_moved * layout::CLIP;
+                self.fill(r, 9.0, [1.0, 1.0, 1.0, 0.13], o * f.hover[PAGE + i])?;
+                let words = Rect::new(r.x + 10.0, r.y, r.w - 46.0, r.h);
+                self.text(one_line(clip), words, 13.0, NORMAL, LEFT, WHITE, o)?;
+            }
+            let mut r = layout::clip_row(0);
+            r.y += (f.clip + f.clips_moved) * layout::CLIP;
+            let tick = Rect::new(r.x + r.w - 30.0, r.y, 22.0, r.h);
+            let there = f.clip_seen * (1.0 - ease(f.clips_gone / 0.5));
+            let o = f.opacity * there * arrive(f.open, 0.3, 0.8);
+            self.icon(icon::TICK, tick, 12.0, GREEN, o)
         })
     }
 
@@ -2152,6 +2203,14 @@ fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
         }
     };
     (name.to_owned(), value, share)
+}
+
+// the first line with something in it
+fn one_line(text: &str) -> &str {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+    let line = line.unwrap_or_default();
+    let end = line.char_indices().nth(120).map_or(line.len(), |(i, _)| i);
+    &line[..end]
 }
 
 fn timer_text(f: &Frame) -> String {

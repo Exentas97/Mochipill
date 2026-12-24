@@ -11,12 +11,14 @@ pub struct Room {
     pub note: f32,
     // how many rows the system page has
     pub rows: f32,
+    pub clips: f32,
 }
 
 pub const USUAL: Room = Room {
     clock: 108.0,
     note: 180.0,
     rows: 6.0,
+    clips: 5.0,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +58,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
         View::Tools => (348.0, 176.0 + STRIP),
+        View::Clipboard => (348.0, 56.0 + room.clips.max(1.0) * CLIP + STRIP),
     }
 }
 
@@ -67,7 +70,12 @@ pub fn target(view: View, room: Room) -> Rect {
 pub fn is_small(view: View) -> bool {
     !matches!(
         view,
-        View::Dashboard | View::Player | View::System | View::Calendar | View::Tools
+        View::Dashboard
+            | View::Player
+            | View::System
+            | View::Calendar
+            | View::Tools
+            | View::Clipboard
     )
 }
 
@@ -101,7 +109,8 @@ fn distance_from_home(view: View) -> u8 {
         | View::Player
         | View::System
         | View::Calendar
-        | View::Tools => 7,
+        | View::Tools
+        | View::Clipboard => 7,
     }
 }
 
@@ -287,6 +296,19 @@ pub fn timer_buttons() -> [Rect; 6] {
     ]
 }
 
+pub const CLIP: f32 = 31.0;
+
+pub fn clip_row(index: usize) -> Rect {
+    let p = content(View::Clipboard);
+    let y = p.y + 40.0 + index as f32 * CLIP;
+    Rect::new(p.x + 14.0, y, p.w - 28.0, CLIP - 3.0)
+}
+
+pub fn clear_button() -> Rect {
+    let p = content(View::Clipboard);
+    Rect::new(p.x + p.w - 48.0, p.y + 10.0, 26.0, 26.0)
+}
+
 // lock, sleep and restart
 pub fn power_buttons() -> [Rect; 3] {
     let p = content(View::Tools);
@@ -351,7 +373,7 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 13] = [
+    const ALL: [View; 14] = [
         View::Clock,
         View::Media,
         View::Song,
@@ -365,6 +387,7 @@ mod tests {
         View::System,
         View::Calendar,
         View::Tools,
+        View::Clipboard,
     ];
 
     fn player() -> Rect {

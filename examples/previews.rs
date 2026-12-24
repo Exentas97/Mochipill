@@ -52,6 +52,13 @@ fn main() -> Result<()> {
         month: 12,
         day: 25,
     };
+    for text in [
+        "https://github.com/Exentas97/Mochipill",
+        "Meet at 6 by the station",
+        "+44 20 7946 0958",
+    ] {
+        model.copied(Some(text.to_owned()));
+    }
     model.stats = Stats {
         charge: 0.15,
         cpu: 0.23,
@@ -94,6 +101,7 @@ fn main() -> Result<()> {
         ("system", View::System, Some(low)),
         ("calendar", View::Calendar, None),
         ("tools", View::Tools, None),
+        ("clipboard", View::Clipboard, None),
     ] {
         // a new one each time, so no text is still fading from the picture before
         let mut renderer = Renderer::new(DPI)?;

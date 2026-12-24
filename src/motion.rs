@@ -57,6 +57,12 @@ pub struct Motion {
     timer_set: Spring,
     ticking: Spring,
     asking: Spring,
+    // the tick glides between rows, and they make way for a new one
+    clip: Spring,
+    clip_seen: Spring,
+    clips_moved: Spring,
+    clips_gone: Spring,
+    clips_added: usize,
     // what the timer bar still has to catch up with
     timer_behind: Spring,
     timer: f32,
@@ -105,6 +111,11 @@ impl Motion {
             timer_set: Spring::smooth(0.0),
             ticking: Spring::smooth(0.0),
             asking: Spring::smooth(0.0),
+            clip: Spring::fluid(0.0),
+            clip_seen: Spring::smooth(0.0),
+            clips_moved: Spring::fluid(0.0),
+            clips_gone: Spring::smooth(0.0),
+            clips_added: 0,
             timer_behind: Spring::gentle(0.0),
             timer: 0.0,
             last_big: view,
@@ -156,6 +167,7 @@ impl Motion {
         self.set_stats(model.stats);
         self.set_tab(model);
         self.set_timer(model, now);
+        self.set_clips(model);
         self.month.target = model.month as f32;
         if self.open == 0.0 {
             self.month.value = self.month.target;
@@ -196,6 +208,25 @@ impl Motion {
             self.title_since = now;
         }
         self.title_scroll.target = there_and_back(now - self.title_since, self.title_overflow);
+    }
+
+    fn set_clips(&mut self, model: &Model) {
+        let added = model.clips_added - self.clips_added;
+        self.clips_added = model.clips_added;
+        let shown = self.view == View::Clipboard;
+        self.clips_gone.target = if model.clips.is_empty() { 1.0 } else { 0.0 };
+        if shown {
+            self.clips_moved.value -= added.min(1) as f32;
+        } else {
+            self.clips_gone.value = self.clips_gone.target;
+        }
+        self.clip_seen.target = if model.clip.is_some() { 1.0 } else { 0.0 };
+        if let Some(clip) = model.clip {
+            self.clip.target = clip as f32;
+            if !shown || self.clip_seen.value < 0.01 {
+                self.clip.value = self.clip.target;
+            }
+        }
     }
 
     fn set_timer(&mut self, model: &Model, now: f64) {
@@ -330,6 +361,10 @@ impl Motion {
             &mut self.timer_set,
             &mut self.ticking,
             &mut self.asking,
+            &mut self.clip,
+            &mut self.clip_seen,
+            &mut self.clips_moved,
+            &mut self.clips_gone,
             &mut self.timer_behind,
         ]
         .into_iter()
@@ -390,6 +425,10 @@ impl Motion {
             timer_set: self.timer_set.value,
             ticking: self.ticking.value,
             asking: self.asking.value,
+            clip: self.clip.value,
+            clip_seen: self.clip_seen.value,
+            clips_moved: self.clips_moved.value,
+            clips_gone: self.clips_gone.value,
             last_big: self.last_big,
             swapped: self.swapped.value,
             title_scroll: self.title_scroll.value,

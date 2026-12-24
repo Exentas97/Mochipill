@@ -22,6 +22,8 @@ Notable changes to this project. The format follows
   full, and when a download finishes. Click that one to see the file. Each can be turned off in the right-click menu.
 - Month calendar in the open island.
 - Timer. While it runs, a line along the bottom of the clock shows what is left.
+- The last five copied texts, one click away. They are only kept in memory, and what
+  password managers mark as private is left out.
 - Lock, sleep and restart buttons. Restart asks first.
 - Clock settings in the right-click menu: 12 or 24 hours, seconds, and
   five clock styles.
