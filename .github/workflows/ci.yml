@@ -34,6 +34,7 @@ jobs:
       - run: ./installer/build.ps1
       - run: ./installer/test.ps1
       - run: ./tests/menu.ps1 -Exe dist/mochipill.exe
+      - run: ./tests/splash.ps1 -Exe dist/mochipill.exe
       - uses: actions/upload-artifact@v4
         with:
           name: mochipill-test-build

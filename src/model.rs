@@ -8,8 +8,9 @@ const HOVER_OUT: f64 = 0.25;
 const VOLUME_NOTICE: f64 = 1.6;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
-// switching tabs looks the same as closing youtube
-const YOUTUBE_REST: f64 = 60.0;
+// going back to a video tab looks the same as opening youtube
+const VIDEO_REST: f64 = 60.0;
+const HOME_REST: f64 = 2.0;
 // spotify swaps its window while loading
 const SPOTIFY_REST: f64 = 5.0;
 
@@ -98,6 +99,13 @@ pub enum Service {
     YouTube,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Open {
+    pub service: Service,
+    // on the start page rather than inside a video
+    pub home: bool,
+}
+
 impl Service {
     pub const ALL: [Self; 2] = [Self::Spotify, Self::YouTube];
 
@@ -108,10 +116,11 @@ impl Service {
         }
     }
 
-    fn rest(self) -> f64 {
+    fn rest(self, home: bool) -> f64 {
         match self {
             Self::Spotify => SPOTIFY_REST,
-            Self::YouTube => YOUTUBE_REST,
+            Self::YouTube if home => HOME_REST,
+            Self::YouTube => VIDEO_REST,
         }
     }
 }
@@ -160,21 +169,22 @@ impl Model {
         self.battery = battery;
     }
 
-    pub fn set_services(&mut self, open: &[Service], now: f64) {
+    pub fn set_services(&mut self, open: &[Open], now: f64) {
+        let find = |service| open.iter().find(|o| o.service == service);
         let Some(mut closed) = self.closed else {
-            let state = |service| (!open.contains(&service)).then_some(f64::NEG_INFINITY);
+            let state = |service| find(service).is_none().then_some(f64::NEG_INFINITY);
             self.closed = Some(Service::ALL.map(state));
             return;
         };
         for (service, closed) in Service::ALL.into_iter().zip(&mut closed) {
-            match *closed {
-                Some(since) if open.contains(&service) => {
-                    if now - since > service.rest() {
+            match (*closed, find(service)) {
+                (Some(since), Some(open)) => {
+                    if now - since > service.rest(open.home) {
                         self.announce(service, now);
                     }
                     *closed = None;
                 }
-                None if !open.contains(&service) => *closed = Some(now),
+                (None, None) => *closed = Some(now),
                 _ => {}
             }
         }
@@ -345,28 +355,55 @@ mod tests {
     #[test]
     fn announces_services_when_they_open() {
         use Service::{Spotify, YouTube};
+        let video = |service| Open {
+            service,
+            home: false,
+        };
         let mut m = Model::default();
-        m.set_services(&[Spotify], 0.0);
+        m.set_services(&[video(Spotify)], 0.0);
         assert_eq!(m.view(), View::Clock, "already open at the start");
-        m.set_services(&[Spotify, YouTube], 1.0);
+        m.set_services(&[video(Spotify), video(YouTube)], 1.0);
         assert_eq!(m.view(), View::Connected);
         assert_eq!(m.connected(), Some((YouTube, 1.0)));
         m.tick(10.0);
         assert_eq!(m.view(), View::Clock, "it goes away by itself");
-        m.set_services(&[Spotify], 11.0);
-        m.set_services(&[Spotify, YouTube], 30.0);
+        m.set_services(&[video(Spotify)], 11.0);
+        m.set_services(&[video(Spotify), video(YouTube)], 30.0);
         assert_eq!(m.view(), View::Clock, "only changed tabs");
         m.set_services(&[], 31.0);
-        m.set_services(&[Spotify], 33.0);
+        m.set_services(&[video(Spotify)], 33.0);
         assert_eq!(m.view(), View::Clock, "only replaced its window");
-        m.set_services(&[Spotify], 9000.0);
+        m.set_services(&[video(Spotify)], 9000.0);
         assert_eq!(m.view(), View::Clock, "the computer was asleep");
         m.set_services(&[], 9001.0);
-        m.set_services(&[Spotify], 9010.0);
+        m.set_services(&[video(Spotify)], 9010.0);
         assert_eq!(m.connected(), Some((Spotify, 9010.0)), "opened again");
         m.tick(9020.0);
-        m.set_services(&[Spotify, YouTube], 9100.0);
+        m.set_services(&[video(Spotify), video(YouTube)], 9100.0);
         assert_eq!(m.view(), View::Connected, "back after a while");
+    }
+
+    #[test]
+    fn reopening_youtube_is_announced_but_changing_tabs_is_not() {
+        let youtube = |home| {
+            [Open {
+                service: Service::YouTube,
+                home,
+            }]
+        };
+        let mut m = Model::default();
+        m.set_services(&[], 0.0);
+        m.set_services(&youtube(true), 10.0);
+        assert_eq!(m.connected(), Some((Service::YouTube, 10.0)));
+        m.set_services(&[], 14.0);
+        m.set_services(&youtube(true), 18.0);
+        assert_eq!(m.connected(), Some((Service::YouTube, 18.0)), "reopened");
+        m.set_services(&youtube(false), 25.0);
+        m.set_services(&[], 30.0);
+        m.set_services(&youtube(false), 50.0);
+        assert_eq!(m.connected(), Some((Service::YouTube, 18.0)), "other tab");
+        m.set_services(&youtube(true), 60.0);
+        assert_eq!(m.connected(), Some((Service::YouTube, 18.0)), "same tab");
     }
 
     #[test]

@@ -7,30 +7,26 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
 
-use crate::model::Service;
+use crate::model::{Open, Service};
 
-pub fn open_services() -> Vec<Service> {
+pub fn open_services() -> Vec<Open> {
     let mut found = Vec::new();
-    let _ = unsafe {
-        EnumWindows(
-            Some(visit),
-            LPARAM(&mut found as *mut Vec<Service> as isize),
-        )
-    };
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut found as *mut Vec<Open> as isize)) };
     found
 }
 
 extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
-    let found = unsafe { &mut *(found.0 as *mut Vec<Service>) };
-    if let Some(service) = service_of(window) {
-        if !found.contains(&service) {
-            found.push(service);
+    let found = unsafe { &mut *(found.0 as *mut Vec<Open>) };
+    if let Some(open) = service_of(window) {
+        match found.iter_mut().find(|o| o.service == open.service) {
+            Some(known) => known.home |= open.home,
+            None => found.push(open),
         }
     }
     TRUE
 }
 
-fn service_of(window: HWND) -> Option<Service> {
+fn service_of(window: HWND) -> Option<Open> {
     let mut title = [0u16; 512];
     let len = unsafe {
         if !IsWindowVisible(window).as_bool() {
@@ -41,11 +37,17 @@ fn service_of(window: HWND) -> Option<Service> {
     if len == 0 {
         return None;
     }
-    if is_youtube(&String::from_utf16_lossy(&title[..len])) {
-        return Some(Service::YouTube);
+    if let Some(home) = youtube(&String::from_utf16_lossy(&title[..len])) {
+        return Some(Open {
+            service: Service::YouTube,
+            home,
+        });
     }
     // window title is the song name, so check the exe
-    is_spotify(&program(window)?).then_some(Service::Spotify)
+    is_spotify(&program(window)?).then_some(Open {
+        service: Service::Spotify,
+        home: true,
+    })
 }
 
 fn program(window: HWND) -> Option<String> {
@@ -72,7 +74,8 @@ fn is_spotify(program: &str) -> bool {
     name.eq_ignore_ascii_case("spotify.exe")
 }
 
-fn is_youtube(title: &str) -> bool {
+// some(true) on the start page, some(false) on a video
+fn youtube(title: &str) -> Option<bool> {
     const BROWSERS: [&str; 8] = [
         "Google Chrome",
         "Brave",
@@ -87,14 +90,15 @@ fn is_youtube(title: &str) -> bool {
     let title = title.replace('\u{200b}', "").replace(" \u{2014} ", " - ");
     let mut parts = title.rsplit(" - ");
     if !parts.next().is_some_and(|name| BROWSERS.contains(&name)) {
-        return false;
+        return None;
     }
     let depth = if title.ends_with("Microsoft Edge") {
         2
     } else {
         1
     };
-    parts.take(depth).any(is_youtube_page)
+    let found = parts.by_ref().take(depth).any(is_youtube_page);
+    found.then(|| parts.next().is_none())
 }
 
 fn is_youtube_page(part: &str) -> bool {
@@ -119,8 +123,17 @@ mod tests {
             "A video - YouTube and 4 more pages - Personal - Microsoft\u{200b} Edge",
             "A video - YouTube - Microsoft\u{200b} Edge",
         ] {
-            assert!(is_youtube(title), "{title}");
+            assert!(youtube(title).is_some(), "{title}");
         }
+    }
+
+    #[test]
+    fn tells_the_start_page_from_a_video() {
+        assert_eq!(youtube("YouTube - Brave"), Some(true));
+        assert_eq!(youtube("(3) YouTube - Google Chrome"), Some(true));
+        assert_eq!(youtube("A video - YouTube - Brave"), Some(false));
+        let edge = "YouTube and 4 more pages - Personal - Microsoft\u{200b} Edge";
+        assert_eq!(youtube(edge), Some(true));
     }
 
     #[test]
@@ -133,7 +146,7 @@ mod tests {
             "YouTube",
             "",
         ] {
-            assert!(!is_youtube(title), "{title}");
+            assert_eq!(youtube(title), None, "{title}");
         }
     }
 
