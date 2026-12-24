@@ -6,6 +6,7 @@ use crate::water;
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
 const VOLUME_NOTICE: f64 = 1.6;
+const VOLUME_STEP: f32 = 0.02;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
 // going back to a video tab looks the same as opening youtube
@@ -158,6 +159,22 @@ impl Model {
             }
         }
         self.volume = volume;
+    }
+
+    // steps are wheel notches, and can be fractions on a touchpad
+    pub fn scroll_volume(&mut self, steps: f32, now: f64) -> Option<Volume> {
+        let old = self.volume?;
+        let new = Volume {
+            level: (old.level + steps * VOLUME_STEP).clamp(0.0, 1.0),
+            muted: false,
+        };
+        self.volume = Some(new);
+        self.notice = Some((View::Volume, now + VOLUME_NOTICE));
+        Some(new)
+    }
+
+    pub fn volume_changed(&self) -> bool {
+        matches!(self.notice, Some((View::Volume, _)))
     }
 
     pub fn set_battery(&mut self, battery: Option<Battery>, now: f64) {
@@ -424,6 +441,22 @@ mod tests {
         assert_eq!(m.view(), View::Update, "still there");
         m.update = Update::None;
         assert_eq!(m.view(), View::Player);
+    }
+
+    #[test]
+    fn scrolling_changes_the_volume() {
+        let mut m = Model::default();
+        assert_eq!(m.scroll_volume(1.0, 0.0), None, "no speakers");
+        m.set_volume(volume(0.5), 0.0);
+        let level = |v: Option<Volume>| v.unwrap().level;
+        assert!((level(m.scroll_volume(2.0, 1.0)) - 0.54).abs() < 0.001);
+        assert!((level(m.scroll_volume(-0.5, 1.0)) - 0.53).abs() < 0.001);
+        assert_eq!(m.view(), View::Volume);
+        assert_eq!(level(m.scroll_volume(-99.0, 1.0)), 0.0);
+        assert_eq!(level(m.scroll_volume(99.0, 1.0)), 1.0);
+        assert!(m.volume_changed());
+        m.tick(3.0);
+        assert!(!m.volume_changed());
     }
 
     #[test]

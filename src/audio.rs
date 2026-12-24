@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,18 +15,29 @@ use crate::model::Volume;
 const REOPEN: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
-pub struct AudioState {
+struct State {
     volume: Mutex<Option<Volume>>,
     peak: AtomicU32,
 }
 
-impl AudioState {
+pub struct Audio {
+    state: Arc<State>,
+    levels: Sender<f32>,
+}
+
+impl Audio {
     pub fn volume(&self) -> Option<Volume> {
-        *self.volume.lock().unwrap()
+        *self.state.volume.lock().unwrap()
+    }
+
+    pub fn set_volume(&self, volume: Volume) {
+        // so the next refresh does not bring the old level back
+        *self.state.volume.lock().unwrap() = Some(volume);
+        let _ = self.levels.send(volume.level);
     }
 
     pub fn peak(&self) -> f32 {
-        f32::from_bits(self.peak.load(Ordering::Relaxed))
+        f32::from_bits(self.state.peak.load(Ordering::Relaxed))
     }
 }
 
@@ -47,6 +59,15 @@ impl Speaker {
         }
     }
 
+    fn set(&self, level: f32) {
+        unsafe {
+            let _ = self
+                .volume
+                .SetMasterVolumeLevelScalar(level, std::ptr::null());
+            let _ = self.volume.SetMute(false, std::ptr::null());
+        }
+    }
+
     fn read(&self) -> Result<(Volume, f32)> {
         unsafe {
             let volume = Volume {
@@ -58,8 +79,9 @@ impl Speaker {
     }
 }
 
-pub fn watch(wake: impl Fn() + Send + 'static) -> Arc<AudioState> {
-    let state = Arc::new(AudioState::default());
+pub fn watch(wake: impl Fn() + Send + 'static) -> Audio {
+    let state = Arc::new(State::default());
+    let (levels, wanted) = mpsc::channel();
     let shared = state.clone();
     std::thread::spawn(move || {
         unsafe {
@@ -84,12 +106,18 @@ pub fn watch(wake: impl Fn() + Send + 'static) -> Arc<AudioState> {
             if changed {
                 wake();
             }
-            std::thread::sleep(Duration::from_millis(match (speaker.is_some(), peak) {
+            let wait = Duration::from_millis(match (speaker.is_some(), peak) {
                 (false, _) => 1000,
                 (true, p) if p > 0.0 => 33,
                 (true, _) => 150,
-            }));
+            });
+            if let Ok(level) = wanted.recv_timeout(wait) {
+                let level = wanted.try_iter().last().unwrap_or(level);
+                if let Some(speaker) = &speaker {
+                    speaker.set(level);
+                }
+            }
         }
     });
-    state
+    Audio { state, levels }
 }

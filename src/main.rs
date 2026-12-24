@@ -1,11 +1,10 @@
 #![windows_subsystem = "windows"]
 
 use std::cell::RefCell;
-use std::sync::Arc;
 
 use island::anim::frame_time;
 use island::apps;
-use island::audio::{self, AudioState};
+use island::audio::{self, Audio};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
@@ -36,9 +35,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
     TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT,
     SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD, ULW_ALPHA, WM_APP,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_QUIT,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -58,6 +57,7 @@ enum Event {
     Refresh,
     PointerMoved,
     Click,
+    Scroll(f32),
     DisplayChanged,
 }
 
@@ -72,6 +72,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_WAKE => Event::Refresh,
         WM_MOUSEMOVE => Event::PointerMoved,
         WM_LBUTTONUP => Event::Click,
+        WM_MOUSEWHEEL => Event::Scroll(f32::from((wparam.0 >> 16) as i16) / 120.0),
         WM_DISPLAYCHANGE | WM_DPICHANGED => Event::DisplayChanged,
         WM_RBUTTONUP => {
             show_menu(hwnd);
@@ -128,7 +129,7 @@ struct App {
     renderer: Renderer,
     model: Model,
     media: MediaWatcher,
-    audio: Arc<AudioState>,
+    audio: Audio,
     cpu: CpuMeter,
     updater: Updater,
     update_seen: Option<[u32; 3]>,
@@ -197,12 +198,23 @@ impl App {
             }
             Event::PointerMoved => {}
             Event::Click => self.click(now),
+            Event::Scroll(steps) => self.scroll(steps, now),
             Event::DisplayChanged => {
                 self.place = Placement::on_primary_monitor()?;
                 self.renderer = Renderer::new(self.place.dpi)?;
             }
         }
         Ok(())
+    }
+
+    fn scroll(&mut self, steps: f32, now: f64) {
+        let over = |p| self.motion.pill().contains(p);
+        if !self.pointer().is_some_and(over) {
+            return;
+        }
+        if let Some(volume) = self.model.scroll_volume(steps, now) {
+            self.audio.set_volume(volume);
+        }
     }
 
     fn click(&mut self, now: f64) {
@@ -297,6 +309,8 @@ impl App {
         let view = self.model.view();
         self.motion.aim(view, self.model.battery.is_some());
         self.motion.set_paused(!self.model.is_playing());
+        let level = self.model.volume.map_or(0.0, |v| v.level);
+        self.motion.set_volume(level, self.model.volume_changed());
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
         let moving = busy || self.motion.moving();

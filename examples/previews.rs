@@ -79,14 +79,12 @@ fn main() -> Result<()> {
             _ => {}
         }
         let (_, height) = layout::size(view, battery.is_some());
-        renderer.draw(&Motion::new(view, battery.is_some()).frame(
-            &model,
-            NOW,
-            0.7,
-            "9:41 PM",
-            "Friday, 25 December",
-            None,
-        ))?;
+        let mut motion = Motion::new(view, battery.is_some());
+        motion.set_volume(0.64, false);
+        for _ in 0..120 {
+            motion.step(1.0 / 60.0);
+        }
+        renderer.draw(&motion.frame(&model, NOW, 0.7, "9:41 PM", "Friday, 25 December", None))?;
         let file = folder.join(format!("{name}.png"));
         save(&wic, &renderer, layout::top(view) + height, &file)?;
         println!("{}", file.display());

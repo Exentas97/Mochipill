@@ -97,6 +97,8 @@ pub struct Frame<'a> {
     pub bars: Rect,
     pub art_opacity: f32,
     pub paused: f32,
+    pub volume: f32,
+    pub volume_seen: f32,
     pub now: f64,
     pub level: f32,
     pub time: &'a str,
@@ -357,6 +359,11 @@ impl Renderer {
             if f.open > 0.0 && !into_big {
                 self.shift(pill.y - big.y);
                 self.view(f, f.big, big)?;
+                let seen = f.volume_seen * f.opacity * arrive(f.open, 0.3, 0.9);
+                if seen > 0.0 && !layout::is_small(f.view) {
+                    let edge = Rect::new(pill.x, big.y, pill.w, pill.h);
+                    self.edge_light(edge, f.volume, WHITE, seen)?;
+                }
             }
             self.shift(match () {
                 () if !rolling => pill.y - layout::TOP,
@@ -633,13 +640,41 @@ impl Renderer {
         let at = Rect::new(p.x + 14.0, p.y, 20.0, p.h);
         self.icon(glyph, at, 16.0, tint, f.opacity)?;
         let bar = Rect::new(p.x + 44.0, p.y + 16.5, 150.0, 5.0);
-        self.meter(bar, volume.level, tint, f.opacity)?;
+        self.meter(bar, f.volume, tint, f.opacity)?;
         let label = if volume.muted {
             "Mute".to_owned()
         } else {
             volume.percent().to_string()
         };
         self.text(&label, inset(p, 17.0), 13.0, BOLD, RIGHT, tint, f.opacity)
+    }
+
+    fn volume_label(
+        &self,
+        f: &Frame,
+        r: Rect,
+        align: DWRITE_TEXT_ALIGNMENT,
+        opacity: f32,
+    ) -> Result<()> {
+        const ICON: f32 = 15.0;
+        const GAP: f32 = 7.0;
+        let Some(volume) = f.model.volume.filter(|_| opacity > 0.0) else {
+            return Ok(());
+        };
+        let silent = volume.muted || volume.percent() == 0;
+        let glyph = if silent { icon::MUTE } else { icon::VOLUME };
+        let label = format!("{}%", volume.percent());
+        // room for 100%, so the icon stays still
+        let width = self.text_width("100%", 13.0)?;
+        let x = if align == RIGHT {
+            r.x + r.w - width - GAP - ICON
+        } else {
+            r.x
+        };
+        let at = Rect::new(x, r.y, ICON, r.h);
+        self.icon(glyph, at, ICON, WHITE, opacity)?;
+        let at = Rect::new(x + ICON + GAP, r.y, width + 1.0, r.h);
+        self.text(&label, at, 13.0, BOLD, align, WHITE, opacity)
     }
 
     fn power(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -678,6 +713,9 @@ impl Renderer {
             self.line_through(&points, width, color, opacity)
         };
         stroke(1.8, 1.0, TRACK)?;
+        if value < 0.005 {
+            return Ok(());
+        }
         for i in 0..14 {
             stroke(13.0 - i as f32 * 0.75, value, [r, g, b, 0.03])?;
         }
@@ -973,7 +1011,16 @@ impl Renderer {
         }
         let t = part(SECOND);
         let date = Rect::new(p.x + 25.0, p.y + 66.0 - 8.0 * (1.0 - t), 184.0, 20.0);
-        self.text(f.date, date, 14.0, NORMAL, LEFT, GREY, f.opacity * t)?;
+        self.text(
+            f.date,
+            date,
+            14.0,
+            NORMAL,
+            LEFT,
+            GREY,
+            f.opacity * t * (1.0 - f.volume_seen),
+        )?;
+        self.volume_label(f, date, LEFT, f.opacity * t * f.volume_seen)?;
 
         let stats = f.model.stats;
         for (name, value, y, timing) in [
@@ -1064,6 +1111,9 @@ impl Renderer {
             let duration = track_time(media.duration);
             self.text(&duration, times, 12.0, NORMAL, RIGHT, GREY, o)?;
         }
+
+        let beside = Rect::new(p.x + 268.0, p.y + 141.0, 82.0, 18.0);
+        self.volume_label(f, beside, RIGHT, f.opacity * part(LAST) * f.volume_seen)?;
 
         for (control, r) in layout::buttons(p) {
             let t = part(if control == Control::PlayPause {

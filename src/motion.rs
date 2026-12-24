@@ -23,6 +23,8 @@ pub struct Motion {
     bars: RectSpring,
     art_opacity: Spring,
     paused: Spring,
+    volume: Spring,
+    volume_seen: Spring,
     moving: bool,
 }
 
@@ -46,6 +48,8 @@ impl Motion {
             bars: RectSpring::new(bars),
             art_opacity: Spring::quick(if art.is_some() { 1.0 } else { 0.0 }),
             paused: Spring::smooth(0.0),
+            volume: Spring::smooth(0.0),
+            volume_seen: Spring::smooth(0.0),
             moving: false,
         }
     }
@@ -68,6 +72,11 @@ impl Motion {
 
     pub fn set_paused(&mut self, paused: bool) {
         self.paused.target = if paused { 1.0 } else { 0.0 };
+    }
+
+    pub fn set_volume(&mut self, level: f32, seen: bool) {
+        self.volume.target = level;
+        self.volume_seen.target = if seen { 1.0 } else { 0.0 };
     }
 
     fn change(&mut self, view: View, has_battery: bool) {
@@ -134,6 +143,8 @@ impl Motion {
             &mut self.leaving,
             &mut self.art_opacity,
             &mut self.paused,
+            &mut self.volume,
+            &mut self.volume_seen,
         ] {
             self.moving |= !spring.settled();
             spring.step(dt);
@@ -175,6 +186,8 @@ impl Motion {
             bars: self.bars.rect(),
             art_opacity: self.art_opacity.value,
             paused: self.paused.value,
+            volume: self.volume.value,
+            volume_seen: self.volume_seen.value,
             now,
             level,
             time,

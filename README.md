@@ -40,6 +40,7 @@ first time.
 
 - **Hover** or **click** to expand.
 - **Click** the buttons to control playback, or the progress bar to seek.
+- **Scroll** to change the volume.
 - **Right-click** to quit, or to put off an update.
 
 ## Build
