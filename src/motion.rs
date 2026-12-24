@@ -145,7 +145,7 @@ impl Motion {
     fn set_played(&mut self, played: f32) {
         let jump = self.played - played;
         self.played = played;
-        if self.open == 0.0 {
+        if self.open == 0.0 && self.view != View::Media {
             self.behind.value = 0.0;
         } else if jump.abs() > 1.0 {
             self.behind.value += jump;

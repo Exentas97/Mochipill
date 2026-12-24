@@ -58,7 +58,6 @@ fn main() -> Result<()> {
         plugged_in: false,
     };
 
-    let mut renderer = Renderer::new(DPI)?;
     for (name, view, battery) in [
         ("clock", View::Clock, None),
         ("clock-battery", View::Clock, Some(low)),
@@ -84,6 +83,8 @@ fn main() -> Result<()> {
         for _ in 0..120 {
             motion.step(1.0 / 60.0);
         }
+        // a new one each time, so no text is still fading from the picture before
+        let mut renderer = Renderer::new(DPI)?;
         renderer.draw(&motion.frame(&model, NOW, 0.7, "9:41 PM", "Friday, 25 December", None))?;
         let file = folder.join(format!("{name}.png"));
         save(&wic, &renderer, layout::top(view) + height, &file)?;

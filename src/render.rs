@@ -42,7 +42,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Media, Model, Service, View};
+use crate::model::{accent, track_time, Art, Battery, Media, Model, Service, View};
 use crate::motion::{CLEARED, UPDATE, VOLUME};
 use crate::water::{self, Water};
 
@@ -373,10 +373,12 @@ impl Renderer {
             if rolling {
                 self.shift(pill.y - from.y + old);
                 self.view(&small, f.from, from)?;
+                self.edge(&small, f.from, from)?;
             }
             self.shift(pill.y - to.y + if rolling { new } else { 0.0 });
             let middle = (to.center_x(), to.y + to.h / 2.0);
             self.scaled(0.88 + 0.12 * shown, middle, || self.view(&small, f.to, to))?;
+            self.edge(&small, f.to, to)?;
         }
         let rest = || {
             if f.open > 0.0 && !into_big {
@@ -747,12 +749,11 @@ impl Renderer {
         let Some(battery) = f.model.battery else {
             return Ok(());
         };
-        let (label, tint) = if battery.plugged_in {
-            ("Charging", GREEN)
-        } else if battery.is_low() {
-            ("Low battery", RED)
-        } else {
-            ("On battery", WHITE)
+        let tint = charge_tint(battery);
+        let label = match (battery.plugged_in, battery.is_low()) {
+            (true, _) => "Charging",
+            (_, true) => "Low battery",
+            _ => "On battery",
         };
         const GAP: f32 = 9.0;
         const SIZE: f32 = 13.5;
@@ -762,21 +763,31 @@ impl Renderer {
         let line = Rect::new(p.center_x() - width / 2.0, p.y, width + 1.0, p.h);
         self.text(label, line, SIZE, BOLD, LEFT, WHITE, f.opacity)?;
         let after = Rect::new(line.x + label_width + GAP, p.y, width, p.h);
-        self.text(&percent, after, SIZE, BOLD, LEFT, tint, f.opacity)?;
+        self.text(&percent, after, SIZE, BOLD, LEFT, tint, f.opacity)
+    }
 
-        let charge = f32::from(battery.percent) / 100.0 * f.opacity;
+    // light on the lower edge of a small pill
+    fn edge(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
         let pill = Rect::new(p.center_x() - f.width / 2.0, p.y, f.width, f.height);
-        self.edge_light(pill, charge, tint, f.opacity)
+        match (view, f.model.seen_media(), f.model.battery) {
+            (View::Media, Some(media), _) if media.duration > 0.0 => {
+                let played = (media.progress_at(f.now) + f.behind).clamp(0.0, 1.0);
+                let [r, g, b] = self.accent(f.now, [1.0; 3]);
+                let points = edge_points(pill, 1.8, played);
+                self.line_through(&points, 1.8, [r, g, b, 1.0], f.opacity)
+            }
+            (View::Power, _, Some(battery)) => {
+                let charge = f32::from(battery.percent) / 100.0 * f.opacity;
+                self.edge_light(pill, charge, charge_tint(battery), f.opacity)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
         let [r, g, b, _] = tint;
         let stroke = |width: f32, fraction: f32, color: Color| -> Result<()> {
-            let points: Vec<_> = layout::lower_edge(pill, width / 2.0, fraction)
-                .into_iter()
-                .map(|(x, y)| point(x, y))
-                .collect();
-            self.line_through(&points, width, color, opacity)
+            self.line_through(&edge_points(pill, width, fraction), width, color, opacity)
         };
         stroke(1.8, 1.0, TRACK)?;
         if value < 0.005 {
@@ -1682,6 +1693,21 @@ fn text_width(line: &IDWriteTextLayout) -> Result<f32> {
 
 fn mixed(a: Color, b: Color, t: f32) -> Color {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn edge_points(pill: Rect, width: f32, fraction: f32) -> Vec<D2D_POINT_2F> {
+    layout::lower_edge(pill, width / 2.0, fraction)
+        .into_iter()
+        .map(|(x, y)| point(x, y))
+        .collect()
+}
+
+fn charge_tint(battery: Battery) -> Color {
+    match (battery.plugged_in, battery.is_low()) {
+        (true, _) => GREEN,
+        (_, true) => RED,
+        _ => WHITE,
+    }
 }
 
 fn silence(f: &Frame) -> f32 {
