@@ -3,10 +3,13 @@
 mod menu;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 
 use island::anim::{frame_time, Spring};
 use island::apps;
 use island::audio::{self, Audio};
+use island::downloads;
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
@@ -141,6 +144,7 @@ struct App {
     cpu: CpuMeter,
     updater: Updater,
     sensors: Sensors,
+    downloads: Receiver<PathBuf>,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
     motion: Motion,
@@ -176,6 +180,7 @@ impl App {
             cpu: CpuMeter::default(),
             updater: Updater::start(wake),
             sensors: Sensors::start(wake),
+            downloads: downloads::watch(wake),
             update_seen: None,
             install_started: 0.0,
             motion,
@@ -209,6 +214,9 @@ impl App {
                 self.model.set_media(self.media.current(), now);
                 self.model.set_volume(self.audio.volume(), now);
                 self.model.stats.sensors = self.sensors.readings();
+                if let Some(file) = self.downloads.try_iter().last() {
+                    self.model.downloaded(file, now);
+                }
                 let version = self.updater.version();
                 if version != self.update_seen && self.model.update != Update::Installing {
                     self.update_seen = version;
@@ -274,6 +282,12 @@ impl App {
             let pages = self.model.pages();
             if let Some(i) = layout::tab_at(pill, pages.len(), point) {
                 self.model.turn_to(pages[i]);
+                return;
+            }
+        }
+        if self.model.view() == View::Note {
+            if let Some(file) = self.model.clickable().cloned() {
+                std::thread::spawn(move || downloads::show_in_folder(&file));
                 return;
             }
         }

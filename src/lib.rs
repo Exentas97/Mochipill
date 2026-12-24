@@ -2,6 +2,7 @@ pub mod anim;
 pub mod apps;
 pub mod audio;
 pub mod calendar;
+pub mod downloads;
 pub mod gpu;
 pub mod layout;
 pub mod media;

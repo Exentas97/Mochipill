@@ -2046,12 +2046,14 @@ fn glyph(sign: Sign) -> &'static str {
         Sign::Locked => icon::LOCKED,
         Sign::Unlocked => icon::UNLOCKED,
         Sign::Busy => icon::SYSTEM,
+        Sign::Download => icon::DOWNLOAD,
     }
 }
 
 fn sign_tint(sign: Sign) -> Color {
     match sign {
         Sign::Busy => ORANGE,
+        Sign::Download => GREEN,
         _ => WHITE,
     }
 }

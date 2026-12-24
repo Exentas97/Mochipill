@@ -42,6 +42,9 @@ impl Menu {
         menu.switch(notices, "High CPU or RAM use", settings, |s| {
             &mut s.tell_busy
         })?;
+        menu.switch(notices, "Finished downloads", settings, |s| {
+            &mut s.tell_downloads
+        })?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)

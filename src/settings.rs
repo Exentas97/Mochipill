@@ -63,6 +63,7 @@ pub struct Settings {
     pub clock_style: ClockStyle,
     pub tell_locks: bool,
     pub tell_busy: bool,
+    pub tell_downloads: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +74,7 @@ impl Default for Settings {
             clock_style: ClockStyle::Bold,
             tell_locks: true,
             tell_busy: true,
+            tell_downloads: true,
         }
     }
 }
@@ -94,6 +96,7 @@ impl Settings {
                 "clock style" => read(value, &mut s.clock_style),
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
+                "download notices" => read(value, &mut s.tell_downloads),
                 _ => {}
             }
         }
@@ -108,6 +111,7 @@ impl Settings {
         line("clock style", self.clock_style.key());
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
+        line("download notices", self.tell_downloads.key());
         text
     }
 
@@ -142,6 +146,7 @@ mod tests {
             clock_style: ClockStyle::Serif,
             tell_locks: false,
             tell_busy: false,
+            tell_downloads: false,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());

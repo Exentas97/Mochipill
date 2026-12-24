@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::calendar::Day;
@@ -13,6 +14,7 @@ const BUSY: f32 = 0.9;
 const CALM: f32 = 0.7;
 const BUSY_FOR: f64 = 10.0;
 const BUSY_NOTICE: f64 = 4.0;
+const DOWNLOAD_NOTICE: f64 = 6.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -231,18 +233,22 @@ pub enum Sign {
     Locked,
     Unlocked,
     Busy,
+    Download,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
     pub sign: Sign,
     pub text: String,
+    // shown when the notice is clicked
+    pub file: Option<PathBuf>,
 }
 
 impl Note {
     pub fn new(sign: Sign, text: impl Into<String>) -> Self {
         let text = text.into();
-        Self { sign, text }
+        let file = None;
+        Self { sign, text, file }
     }
 }
 
@@ -478,6 +484,20 @@ impl Model {
         }
     }
 
+    pub fn downloaded(&mut self, file: PathBuf, now: f64) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if self.settings.tell_downloads {
+            let mut note = Note::new(Sign::Download, format!("Downloaded {name}"));
+            note.file = Some(file);
+            self.tell(note, DOWNLOAD_NOTICE, now);
+        }
+    }
+
+    // a notice that can be clicked does not make way for the pointer
+    pub fn clickable(&self) -> Option<&PathBuf> {
+        self.note.as_ref().and_then(|note| note.file.as_ref())
+    }
+
     pub fn set_locks(&mut self, locks: Locks, now: f64) {
         let Some(old) = self.locks.replace(locks) else {
             return;
@@ -531,6 +551,7 @@ impl Model {
             return self.notice.map_or(View::Update, |(view, _)| view);
         }
         match (self.expanded, &self.notice) {
+            (true, Some((View::Note, _))) if self.clickable().is_some() => View::Note,
             (true, _) => self.open_page(),
             (false, Some((View::Song, _))) if !self.is_playing() => View::Clock,
             (false, Some((view, _))) => *view,
@@ -945,5 +966,17 @@ mod tests {
         m.set_stats(stats(1.0), 61.0);
         m.set_stats(stats(1.0), 71.0);
         assert_eq!(m.view(), View::Note, "busy again");
+    }
+
+    #[test]
+    fn a_finished_download_waits_for_a_click() {
+        let mut m = Model::default();
+        m.downloaded(PathBuf::from("C:\\files\\report.pdf"), 0.0);
+        assert_eq!(m.note().unwrap().text, "Downloaded report.pdf");
+        m.expand();
+        assert_eq!(m.view(), View::Note);
+        assert!(m.clickable().is_some());
+        m.tick(20.0);
+        assert_ne!(m.view(), View::Note);
     }
 }
