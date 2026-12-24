@@ -38,6 +38,10 @@ impl Menu {
         menu.choices(clock, settings, |s| &mut s.clock_style)?;
         let look = menu.group("Look")?;
         menu.choices(look, settings, |s| &mut s.theme)?;
+        menu.line(look)?;
+        menu.switch(look, "Christmas, New Year and Eid", settings, |s| {
+            &mut s.seasons
+        })?;
         let notices = menu.group("Notices")?;
         menu.switch(notices, "Caps Lock and Num Lock", settings, |s| {
             &mut s.tell_locks

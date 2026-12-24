@@ -6,6 +6,8 @@ pub enum Scene {
     Rain,
     Snow,
     Stars,
+    Confetti,
+    Crescent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +34,8 @@ impl Scene {
         let count = match self {
             Self::Rain => 34,
             Self::Snow => 38,
-            Self::Stars => 26,
+            Self::Stars | Self::Crescent => 26,
+            Self::Confetti => 40,
         };
         (0..count).map(|i| self.speck(i, now)).collect()
     }
@@ -64,7 +67,17 @@ impl Scene {
                     light: seen * (0.25 + 0.4 * near),
                 }
             }
-            Self::Stars => {
+            Self::Confetti => {
+                let (y, seen) = fall(4.0 + 4.0 * pace);
+                let sway = (now as f32 * (0.8 + pace) + start * 6.3).sin();
+                Speck {
+                    x: x + 0.018 * sway,
+                    y,
+                    size: 1.0 + 0.9 * near,
+                    light: seen * (0.35 + 0.4 * near),
+                }
+            }
+            Self::Stars | Self::Crescent => {
                 let turn = now * f64::from(0.6 + 1.2 * pace) + f64::from(start) * 6.3;
                 Speck {
                     x,
@@ -91,7 +104,7 @@ mod tests {
 
     #[test]
     fn nothing_jumps_while_it_can_be_seen() {
-        for scene in [Scene::Rain, Scene::Snow, Scene::Stars] {
+        for scene in [Scene::Rain, Scene::Snow, Scene::Stars, Scene::Confetti] {
             let mut old = scene.specks(1000.0);
             for frame in 1..1200 {
                 let new = scene.specks(1000.0 + f64::from(frame) / 60.0);

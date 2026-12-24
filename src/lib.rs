@@ -13,6 +13,7 @@ pub mod motion;
 pub mod power;
 pub mod render;
 pub mod scene;
+pub mod season;
 pub mod sensors;
 pub mod settings;
 pub mod system;

@@ -52,6 +52,7 @@ use crate::model::{
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::scene::Scene;
+use crate::season::Season;
 use crate::settings::ClockStyle;
 use crate::system;
 use crate::water::{self, Water};
@@ -96,6 +97,7 @@ mod icon {
     pub const CLIPBOARD: &str = "\u{E77F}";
     pub const CLEAR: &str = "\u{E74D}";
     pub const TICK: &str = "\u{E73E}";
+    pub const STAR: &str = "\u{E735}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
     pub const RESET: &str = "\u{E72C}";
@@ -155,6 +157,8 @@ pub struct Frame<'a> {
     pub glass: f32,
     pub scene: Option<Scene>,
     pub scene_seen: f32,
+    pub season: Option<Season>,
+    pub season_seen: f32,
     // row of the tick, how visible it is, and rows still on their way down
     pub clip: f32,
     pub clip_seen: f32,
@@ -947,12 +951,56 @@ impl Renderer {
                 let points = edge_points(pill, 1.8, f.timer);
                 self.line_through(&points, 1.8, WHITE, f.opacity * f.timer_set)
             }
+            (View::Clock, ..) => self.lights(f, pill),
             (View::Power, _, Some(battery)) => {
                 let charge = f32::from(battery.percent) / 100.0 * f.opacity;
                 self.edge_light(pill, charge, charge_tint(battery), f.opacity)
             }
             _ => Ok(()),
         }
+    }
+
+    // a string of small lights for the holidays
+    fn lights(&self, f: &Frame, pill: Rect) -> Result<()> {
+        let Some(season) = f.season.filter(|_| f.season_seen > 0.0) else {
+            return Ok(());
+        };
+        const COUNT: usize = 9;
+        let tints = season.lights();
+        for i in 0..COUNT {
+            let along = 0.12 + 0.76 * i as f32 / (COUNT - 1) as f32;
+            let Some(&(x, y)) = layout::lower_edge(pill, 2.2, along).last() else {
+                continue;
+            };
+            let [r, g, b] = tints[i % tints.len()];
+            for (size, light) in [(4.2, 0.16), (2.8, 0.26), (1.5, 1.0)] {
+                let dot = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
+                let o = f.opacity * f.season_seen * light;
+                self.fill(dot, size, [r, g, b, 1.0], o)?;
+            }
+        }
+        Ok(())
+    }
+
+    // horns to the right, like the glyph on flags
+    fn crescent(&self, (x, y): (f32, f32), size: f32, tint: Color, opacity: f32) -> Result<()> {
+        const POINTS: i32 = 28;
+        let arc = |middle: f32, radius: f32, from: f32, to: f32| {
+            (0..=POINTS).map(move |i| {
+                let angle = from + (to - from) * i as f32 / POINTS as f32;
+                point(x + middle + radius * angle.cos(), y + radius * angle.sin())
+            })
+        };
+        // where the smaller circle cuts the bigger one
+        let (inner, off) = (size * 0.80, size * 0.36);
+        let cut = (off * off + size * size - inner * inner) / (2.0 * off);
+        let outside = (cut / size).acos();
+        let inside = ((cut - off) / inner).acos();
+        let turn = std::f32::consts::TAU;
+        let shape: Vec<_> = arc(0.0, size, outside, turn - outside)
+            .chain(arc(off, inner, turn - inside, inside))
+            .collect();
+        self.soft_polygon(&shape, &self.brush(tint, opacity)?, 0.4)
     }
 
     fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
@@ -1276,7 +1324,11 @@ impl Renderer {
         // from the top of the pill, behind the tabs
         let top = place.y - layout::STRIP;
         let tall = place.h + layout::STRIP;
-        for speck in scene.specks(f.now) {
+        if scene == Scene::Crescent {
+            let at = (place.x + place.w * 0.60, top + 62.0);
+            self.crescent(at, 13.0, SUN, o * 0.85)?;
+        }
+        for (i, speck) in scene.specks(f.now).into_iter().enumerate() {
             let (x, y) = (place.x + place.w * speck.x, top + tall * speck.y);
             let o = o * speck.light;
             if scene == Scene::Rain {
@@ -1285,7 +1337,16 @@ impl Renderer {
             } else {
                 let size = speck.size;
                 let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-                self.fill(r, size, WHITE, o)?;
+                let tint = match scene {
+                    Scene::Confetti => {
+                        let tints = Season::NewYear.lights();
+                        let [r, g, b] = tints[i % tints.len()];
+                        [r, g, b, 1.0]
+                    }
+                    Scene::Crescent => SUN,
+                    _ => WHITE,
+                };
+                self.fill(r, size, tint, o)?;
             }
         }
         Ok(())
@@ -2373,12 +2434,14 @@ fn glyph(sign: Sign) -> &'static str {
         Sign::Busy => icon::SYSTEM,
         Sign::Download => icon::DOWNLOAD,
         Sign::Bell => icon::BELL,
+        Sign::Star => icon::STAR,
     }
 }
 
 fn sign_tint(sign: Sign) -> Color {
     match sign {
         Sign::Busy => ORANGE,
+        Sign::Star => SUN,
         Sign::Download => GREEN,
         _ => WHITE,
     }

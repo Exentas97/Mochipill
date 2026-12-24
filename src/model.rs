@@ -5,6 +5,7 @@ use crate::calendar::Day;
 use crate::layout::{self, Rect, Room};
 use crate::power::Power;
 use crate::scene::Scene;
+use crate::season::Season;
 use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::timer::Timer;
@@ -31,6 +32,7 @@ const CLIPS_FADE: f64 = 0.6;
 const MOST_CLIPS: usize = 5;
 pub const CLEAR: usize = MOST_CLIPS;
 const NONE: usize = usize::MAX;
+const NEW_YEAR_NOTICE: f64 = 10.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -253,6 +255,7 @@ pub enum Sign {
     Busy,
     Download,
     Bell,
+    Star,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -651,7 +654,24 @@ impl Model {
         self.last_weather.as_ref()
     }
 
+    pub fn season(&self) -> Option<Season> {
+        let on = self.settings.seasons;
+        on.then(|| Season::on(self.today)).flatten()
+    }
+
+    pub fn set_today(&mut self, today: Day, now: f64) {
+        let was = std::mem::replace(&mut self.today, today);
+        let new_year = was.year != 0 && was.year + 1 == today.year;
+        if new_year && self.settings.seasons {
+            let text = format!("Happy New Year {}", today.year);
+            self.tell(Note::new(Sign::Star, text), NEW_YEAR_NOTICE, now);
+        }
+    }
+
     pub fn scene(&self) -> Option<Scene> {
+        if let Some(season) = self.season() {
+            return Some(season.scene());
+        }
         let weather = self.weather.filter(|_| self.settings.effects);
         weather.and_then(Scene::of)
     }
@@ -1228,5 +1248,18 @@ mod tests {
         m.settings.fahrenheit = true;
         assert_eq!(m.weather_text(), "31\u{b0}  Snow");
         assert!(m.room().home > 0.0);
+    }
+
+    #[test]
+    fn a_new_year_is_welcomed_at_midnight() {
+        let day = |year, month, day| Day { year, month, day };
+        let mut m = Model::default();
+        m.set_today(day(2026, 12, 31), 0.0);
+        assert_eq!(m.view(), View::Clock, "only just started");
+        assert_eq!(m.season(), Some(Season::NewYear));
+        m.set_today(day(2027, 1, 1), 60.0);
+        assert_eq!(m.note().unwrap().text, "Happy New Year 2027");
+        m.settings.seasons = false;
+        assert_eq!((m.season(), m.scene()), (None, None));
     }
 }

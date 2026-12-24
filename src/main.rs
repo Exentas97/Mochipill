@@ -414,7 +414,7 @@ impl App {
         if time != self.time {
             self.time = time;
             self.date = system::date_text();
-            self.model.today = system::today();
+            self.model.set_today(system::today(), now);
             self.dirty = true;
         }
     }

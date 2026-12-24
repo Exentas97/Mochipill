@@ -3,6 +3,7 @@ use crate::layout::{self, is_small, Control, Rect, Room};
 use crate::model::{Model, Stats, Update, View, SHARES};
 use crate::render::Frame;
 use crate::scene::Scene;
+use crate::season::Season;
 use crate::settings::Theme;
 
 const OPEN: f32 = 0.5;
@@ -63,6 +64,8 @@ pub struct Motion {
     glass: Spring,
     scene: Option<Scene>,
     scene_seen: Spring,
+    season: Option<Season>,
+    season_seen: Spring,
     // the tick glides between rows, and they make way for a new one
     clip: Spring,
     clip_seen: Spring,
@@ -121,6 +124,8 @@ impl Motion {
             glass: Spring::gentle(0.0),
             scene: None,
             scene_seen: Spring::gentle(0.0),
+            season: None,
+            season_seen: Spring::gentle(0.0),
             clip: Spring::fluid(0.0),
             clip_seen: Spring::smooth(0.0),
             clips_moved: Spring::fluid(0.0),
@@ -180,6 +185,9 @@ impl Motion {
         self.set_clips(model);
         self.glass.target = on(model.settings.theme == Theme::Glass);
         self.set_scene(model.scene());
+        let season = model.season();
+        self.season = season.or(self.season);
+        self.season_seen.target = on(season.is_some());
         self.weather.target = on(model.has_weather());
         if self.open == 0.0 {
             self.weather.value = self.weather.target;
@@ -394,6 +402,7 @@ impl Motion {
             &mut self.weather,
             &mut self.glass,
             &mut self.scene_seen,
+            &mut self.season_seen,
             &mut self.clip,
             &mut self.clip_seen,
             &mut self.clips_moved,
@@ -462,6 +471,8 @@ impl Motion {
             glass: self.glass.value.clamp(0.0, 1.0),
             scene: self.scene,
             scene_seen: self.scene_seen.value,
+            season: self.season,
+            season_seen: self.season_seen.value,
             clip: self.clip.value,
             clip_seen: self.clip_seen.value,
             clips_moved: self.clips_moved.value,

@@ -50,8 +50,8 @@ fn main() -> Result<()> {
     });
     model.today = Day {
         year: 2026,
-        month: 12,
-        day: 25,
+        month: 11,
+        day: 20,
     };
     for text in [
         "https://github.com/Exentas97/Mochipill",
