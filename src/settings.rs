@@ -78,6 +78,7 @@ pub struct Settings {
     pub seconds: bool,
     pub clock_style: ClockStyle,
     pub theme: Theme,
+    pub moving_edge: bool,
     pub seasons: bool,
     pub tell_locks: bool,
     pub tell_busy: bool,
@@ -95,6 +96,7 @@ impl Default for Settings {
             seconds: false,
             clock_style: ClockStyle::Bold,
             theme: Theme::Obsidian,
+            moving_edge: false,
             seasons: true,
             tell_locks: true,
             tell_busy: true,
@@ -124,6 +126,7 @@ impl Settings {
                 "seconds" => read(value, &mut s.seconds),
                 "clock style" => read(value, &mut s.clock_style),
                 "theme" => read(value, &mut s.theme),
+                "moving edge" => read(value, &mut s.moving_edge),
                 "seasonal looks" => read(value, &mut s.seasons),
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
@@ -148,6 +151,7 @@ impl Settings {
         line("seconds", self.seconds.key());
         line("clock style", self.clock_style.key());
         line("theme", self.theme.key());
+        line("moving edge", self.moving_edge.key());
         line("seasonal looks", self.seasons.key());
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
@@ -193,6 +197,7 @@ mod tests {
             seconds: true,
             clock_style: ClockStyle::Serif,
             theme: Theme::Glass,
+            moving_edge: true,
             seasons: false,
             tell_locks: false,
             tell_busy: false,

@@ -39,6 +39,9 @@ impl Menu {
         let look = menu.group("Look")?;
         menu.choices(look, settings, |s| &mut s.theme)?;
         menu.line(look)?;
+        menu.switch(look, "Moving colours on the edge", settings, |s| {
+            &mut s.moving_edge
+        })?;
         menu.switch(look, "Christmas, New Year and Eid", settings, |s| {
             &mut s.seasons
         })?;

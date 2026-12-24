@@ -62,6 +62,7 @@ pub struct Motion {
     asking: Spring,
     weather: Spring,
     glass: Spring,
+    colours: Spring,
     scene: Option<Scene>,
     scene_seen: Spring,
     season: Option<Season>,
@@ -122,6 +123,7 @@ impl Motion {
             asking: Spring::smooth(0.0),
             weather: Spring::smooth(0.0),
             glass: Spring::gentle(0.0),
+            colours: Spring::gentle(0.0),
             scene: None,
             scene_seen: Spring::gentle(0.0),
             season: None,
@@ -185,6 +187,7 @@ impl Motion {
         self.set_clips(model);
         self.glass.target = on(model.settings.theme == Theme::Glass);
         self.set_scene(model.scene());
+        self.colours.target = on(model.settings.moving_edge);
         let season = model.season();
         self.season = season.or(self.season);
         self.season_seen.target = on(season.is_some());
@@ -401,6 +404,7 @@ impl Motion {
             &mut self.asking,
             &mut self.weather,
             &mut self.glass,
+            &mut self.colours,
             &mut self.scene_seen,
             &mut self.season_seen,
             &mut self.clip,
@@ -469,6 +473,7 @@ impl Motion {
             asking: self.asking.value,
             weather: self.weather.value,
             glass: self.glass.value.clamp(0.0, 1.0),
+            colours: self.colours.value.clamp(0.0, 1.0),
             scene: self.scene,
             scene_seen: self.scene_seen.value,
             season: self.season,

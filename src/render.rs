@@ -155,6 +155,8 @@ pub struct Frame<'a> {
     pub weather: f32,
     // 0 is obsidian
     pub glass: f32,
+    // how visible the moving edge is
+    pub colours: f32,
     pub scene: Option<Scene>,
     pub scene_seen: f32,
     pub season: Option<Season>,
@@ -395,6 +397,7 @@ impl Renderer {
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
             self.hairline(pill, radius, f.glass)?;
+            self.moving_edge(f, pill, radius)?;
             self.water(0.0);
             return self.contents(f, pill, old, new);
         }
@@ -416,7 +419,8 @@ impl Renderer {
             unsafe { self.d2d_target.PopAxisAlignedClip() };
             drawn?;
         }
-        self.hairline(pill, radius, f.glass)
+        self.hairline(pill, radius, f.glass)?;
+        self.moving_edge(f, pill, radius)
     }
 
     // light falling on the glass from above
@@ -456,6 +460,45 @@ impl Renderer {
                 1.0,
                 None,
             );
+        }
+        Ok(())
+    }
+
+    // colours that slowly go around the pill
+    fn moving_edge(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        const TURN: f64 = 9.0;
+        if f.colours <= 0.0 {
+            return Ok(());
+        }
+        let first = self.accent(f.now, [0.62, 0.47, 1.0]);
+        let stop = |position, [r, g, b]: [f32; 3]| D2D1_GRADIENT_STOP {
+            position,
+            color: color([r, g, b, 0.95], f.colours),
+        };
+        let angle = (f.now / TURN).fract() as f32 * std::f32::consts::TAU;
+        // the ends stay on an ellipse around the pill, so it turns evenly
+        let (x, y) = (angle.cos() * pill.w / 2.0, angle.sin() * pill.h / 2.0);
+        let middle = (pill.center_x(), pill.y + pill.h / 2.0);
+        let edge = Rect::new(pill.x + 0.7, pill.y + 0.7, pill.w - 1.4, pill.h - 1.4);
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[
+                    stop(0.0, first),
+                    stop(0.5, [1.0, 0.45, 0.68]),
+                    stop(1.0, [0.30, 0.78, 1.0]),
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(middle.0 - x, middle.1 - y),
+                endPoint: point(middle.0 + x, middle.1 + y),
+            };
+            let brush = self
+                .d2d_target
+                .CreateLinearGradientBrush(&ends, None, &stops)?;
+            self.d2d_target
+                .DrawRoundedRectangle(&rounded(edge, radius - 0.7), &brush, 1.4, None);
         }
         Ok(())
     }

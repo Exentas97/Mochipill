@@ -504,7 +504,13 @@ impl App {
             let _ = unsafe { MessageBeep(MB_ICONASTERISK) };
         }
         let timing = self.model.timer.is_running();
-        let live = timing || moving || bars || self.model.pointer_inside() || self.model.waiting();
+        let colours = self.model.settings.moving_edge;
+        let live = colours
+            || timing
+            || moving
+            || bars
+            || self.model.pointer_inside()
+            || self.model.waiting();
         if on_screen && (live || self.dirty) {
             self.present(pointer, now)?;
             self.motion.title_overflow = self.renderer.title_overflow();
@@ -520,7 +526,7 @@ impl App {
         Ok(match () {
             () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
-            () if bars => Some(BARS_WAIT),
+            () if bars || colours => Some(BARS_WAIT),
             () if timing && !self.model.pointer_inside() => Some(IDLE_WAIT),
             () if live => Some(POINTER_WAIT),
             () => Some(IDLE_WAIT.min(next_clock)),
