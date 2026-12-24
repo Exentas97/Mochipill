@@ -12,7 +12,7 @@ use island::model::{Model, Stats, View};
 use island::render::{Frame, Renderer};
 use island::system::{self, CpuMeter};
 
-use windows::core::{w, Result, PCWSTR};
+use windows::core::{w, Result};
 use windows::Win32::Foundation::{
     GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM,
 };
@@ -32,16 +32,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, KillTimer, LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
-    TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
-    PM_REMOVE, QS_ALLINPUT, SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY,
-    TPM_RETURNCMD, ULW_ALPHA, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT,
+    SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD, ULW_ALPHA, WM_APP,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_QUIT,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
-const MENU_STARTUP: usize = 1;
-const MENU_QUIT: usize = 2;
+const MENU_QUIT: usize = 1;
 const MENU_TIMER: usize = 1;
 const MENU_WAIT: u32 = 10;
 
@@ -416,17 +415,8 @@ fn hold_open(held: bool) {
 }
 
 fn show_menu(hwnd: HWND) {
-    let startup = system::starts_with_windows();
     let chosen = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let check = if startup { MF_CHECKED } else { MF_STRING };
-        let _ = AppendMenuW(
-            menu,
-            MF_STRING | check,
-            MENU_STARTUP,
-            w!("Start with Windows"),
-        );
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
@@ -441,12 +431,8 @@ fn show_menu(hwnd: HWND) {
         let _ = DestroyMenu(menu);
         chosen.0 as usize
     };
-    match chosen {
-        MENU_STARTUP => {
-            let _ = system::set_starts_with_windows(!startup);
-        }
-        MENU_QUIT => unsafe { PostQuitMessage(0) },
-        _ => {}
+    if chosen == MENU_QUIT {
+        unsafe { PostQuitMessage(0) };
     }
 }
 

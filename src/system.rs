@@ -1,8 +1,8 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use windows::core::{w, Result, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, FILETIME, HWND, RECT};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{FILETIME, HWND, RECT};
 use windows::Win32::Globalization::{
     GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_NOSECONDS,
 };
@@ -10,9 +10,6 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
-};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -146,51 +143,6 @@ fn covers(window: RECT, monitor: RECT) -> bool {
         && window.top <= monitor.top
         && window.right >= monitor.right
         && window.bottom >= monitor.bottom
-}
-
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_VALUE: PCWSTR = w!("Mochipill");
-
-pub fn starts_with_windows() -> bool {
-    unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            RUN_KEY,
-            RUN_VALUE,
-            RRF_RT_REG_SZ,
-            None,
-            None,
-            None,
-        )
-    }
-    .is_ok()
-}
-
-pub fn set_starts_with_windows(enabled: bool) -> Result<()> {
-    if !enabled {
-        let result = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) };
-        return if result == ERROR_FILE_NOT_FOUND {
-            Ok(())
-        } else {
-            result.ok()
-        };
-    }
-    let exe = std::env::current_exe().map_err(windows::core::Error::from)?;
-    let mut command: Vec<u16> = HSTRING::from(format!("\"{}\"", exe.display()))
-        .as_wide()
-        .to_vec();
-    command.push(0);
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            RUN_KEY,
-            RUN_VALUE,
-            REG_SZ.0,
-            Some(command.as_ptr().cast()),
-            (command.len() * 2) as u32,
-        )
-    }
-    .ok()
 }
 
 #[cfg(test)]

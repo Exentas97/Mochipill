@@ -21,6 +21,7 @@ Notable changes to this project. The format follows
 - The cover and sound bars glide from the small pill into the player.
 - Covers and their colours fade into each other when the song changes.
 - Charging and low battery show the charge as a line of light along the lower edge.
+- *Start with Windows* moved from the right-click menu to the installer.
 
 ### Fixed
 

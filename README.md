@@ -39,7 +39,7 @@ first time.
 
 - **Hover** or **click** to expand.
 - **Click** the buttons to control playback, or the progress bar to seek.
-- **Right-click** for *Start with Windows* and *Quit*.
+- **Right-click** to quit.
 
 ## Build
 
@@ -76,7 +76,7 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
 | `src/apps.rs` | Notices when Spotify or YouTube opens |
-| `src/system.rs` | Clock, battery, CPU, RAM, startup |
+| `src/system.rs` | Clock, battery, CPU, RAM |
 | `installer/` | Installer script, its build and its test |
 
 Run the tests with `cargo test`. After a visual change, update the pictures with
