@@ -1,4 +1,4 @@
-use crate::anim::{RectSpring, Spring};
+use crate::anim::{ease, RectSpring, Spring};
 use crate::layout::{self, is_small, Control, Rect};
 use crate::model::{Model, Stats, Update, View};
 use crate::render::Frame;
@@ -9,6 +9,18 @@ const CLOSE: f32 = 0.32;
 pub const CLEARED: f32 = 0.1;
 pub const UPDATE: usize = 4;
 pub const VOLUME: usize = 5;
+
+// scrolls to the end, rests, comes back and starts over
+fn there_and_back(t: f64, distance: f32) -> f32 {
+    const REST: f32 = 1.4;
+    const SPEED: f32 = 34.0;
+    if distance <= 0.0 {
+        return 0.0;
+    }
+    let (there, back) = (distance / SPEED + 0.6, distance / SPEED / 2.0 + 0.6);
+    let t = (t % f64::from(there + back + REST * 2.0)) as f32;
+    distance * (ease((t - REST) / there) - ease((t - REST * 2.0 - there) / back))
+}
 
 pub struct Motion {
     view: View,
@@ -38,6 +50,11 @@ pub struct Motion {
     last_big: View,
     swapped: Spring,
     played: f32,
+    // how much of the player title does not fit
+    pub title_overflow: f32,
+    title: String,
+    title_since: f64,
+    title_scroll: Spring,
     pub dragging: bool,
     moving: bool,
 }
@@ -72,6 +89,10 @@ impl Motion {
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,
+            title_overflow: 0.0,
+            title: String::new(),
+            title_since: 0.0,
+            title_scroll: Spring::gentle(0.0),
             dragging: false,
             moving: false,
         }
@@ -103,6 +124,7 @@ impl Motion {
         self.muted.target = on(model.volume.is_some_and(|v| v.muted));
         self.installing.target = on(model.update == Update::Installing);
         self.set_hover(model, pointer);
+        self.scroll_title(model, now);
         self.set_paused(!model.is_playing());
         let level = model.volume.map_or(0.0, |v| v.level);
         self.set_volume(level, model.volume_changed());
@@ -130,6 +152,15 @@ impl Motion {
         for (i, spring) in self.hover.iter_mut().enumerate() {
             spring.target = if over == Some(i) { 1.0 } else { 0.0 };
         }
+    }
+
+    fn scroll_title(&mut self, model: &Model, now: f64) {
+        let title = model.media.as_ref().map_or("", |m| &m.title);
+        if self.open < 1.0 || self.view != View::Player || title != self.title {
+            title.clone_into(&mut self.title);
+            self.title_since = now;
+        }
+        self.title_scroll.target = there_and_back(now - self.title_since, self.title_overflow);
     }
 
     fn set_stats(&mut self, stats: Stats) {
@@ -233,6 +264,7 @@ impl Motion {
             &mut self.muted,
             &mut self.installing,
             &mut self.swapped,
+            &mut self.title_scroll,
         ]
         .into_iter()
         .chain(&mut self.stats)
@@ -287,6 +319,7 @@ impl Motion {
             hover: self.hover.map(|s| s.value),
             last_big: self.last_big,
             swapped: self.swapped.value,
+            title_scroll: self.title_scroll.value,
             now,
             level,
             time,
@@ -457,5 +490,18 @@ mod tests {
         m.step(1.0 / 60.0);
         assert!((m.cover.rect().w - before.w).abs() < 4.0);
         assert_eq!(m.art_opacity.value, 1.0);
+    }
+
+    #[test]
+    fn long_titles_scroll_to_the_end_and_back() {
+        assert_eq!(there_and_back(100.0, 0.0), 0.0);
+        let at = |t: f64| there_and_back(t, 100.0);
+        assert_eq!(at(1.0), 0.0, "time to read the start");
+        let places: Vec<_> = (0..1200).map(|i| at(f64::from(i) / 60.0)).collect();
+        assert!(places.iter().any(|&x| x > 99.9));
+        assert!(
+            places.windows(2).all(|p| (p[1] - p[0]).abs() < 2.5),
+            "no jump"
+        );
     }
 }

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::mem::ManuallyDrop;
 
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
@@ -13,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
     D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
     D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
@@ -108,6 +109,7 @@ pub struct Frame<'a> {
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
+    pub title_scroll: f32,
     pub now: f64,
     pub level: f32,
     pub time: &'a str,
@@ -154,6 +156,8 @@ pub struct Renderer {
     splash: Option<Splash>,
     wording: [Wording; 6],
     now: f64,
+    title_scroll: Cell<f32>,
+    title_overflow: Cell<f32>,
     scale: f32,
 }
 
@@ -267,9 +271,15 @@ impl Renderer {
                 splash: None,
                 wording: Default::default(),
                 now: 0.0,
+                title_scroll: Cell::new(0.0),
+                title_overflow: Cell::new(0.0),
                 scale: dpi as f32 / 96.0,
             })
         }
+    }
+
+    pub fn title_overflow(&self) -> f32 {
+        self.title_overflow.get()
     }
 
     pub fn dc(&self) -> HDC {
@@ -700,7 +710,10 @@ impl Renderer {
         }
         // drawn like the moving one, so nothing shifts when it lands
         let big = player_title(layout::target(View::Player, false));
-        self.song_title(title_of(media), small_title(media, t), big, 0.0, f.opacity)
+        self.title_scroll.set(f.title_scroll);
+        let drawn = self.song_title(title_of(media), small_title(media, t), big, 0.0, f.opacity);
+        self.title_scroll.set(0.0);
+        drawn
     }
 
     fn song_title(&self, text: &str, small: Rect, big: Rect, t: f32, opacity: f32) -> Result<()> {
@@ -1128,10 +1141,15 @@ impl Renderer {
         at.w += (corner.x - 14.0 - at.x - at.w).min(0.0) * f.paused;
 
         let title = title_of(media);
+        let overflow = self.text_width(title, 18.0)? - at.w;
+        self.title_overflow.set(overflow.max(0.0));
         let carried = matches!(f.to, View::Media | View::Song) && self.carries(f, f.to, f.big);
         if carried {
             let small = small_title(media, if f.to == View::Song { 1.0 } else { 0.0 });
-            self.song_title(title, small, at, self.grown(f), f.opacity)?;
+            self.title_scroll.set(f.title_scroll);
+            let drawn = self.song_title(title, small, at, self.grown(f), f.opacity);
+            self.title_scroll.set(0.0);
+            drawn?;
         }
         let small_time = self.clock_time(f)?;
         let time_carried = self.carries(f, View::Clock, View::Player);
@@ -1146,7 +1164,10 @@ impl Renderer {
                     let left = f.cover.x + (at.x - p.x - 20.0) * scale;
                     at.w = at.w.min((time - 10.0 - left) / scale).max(0.0);
                 }
-                self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t)?;
+                self.title_scroll.set(f.title_scroll);
+                let drawn = self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t);
+                self.title_scroll.set(0.0);
+                drawn?;
             }
             let t = arrive(f.open, SECOND.0, SECOND.1);
             let at = Rect::new(p.x + 102.0 + 12.0 * (1.0 - t), p.y + 54.0, 212.0, 20.0);
@@ -1491,15 +1512,21 @@ impl Renderer {
     ) -> Result<()> {
         let hidden = text_width(line)? - r.w;
         if hidden > 0.0 && align == LEFT {
-            let fade = (hidden * 1.5).min(size * 1.6);
-            let brush = self.fading_out(r.x + r.w - fade, r.x + r.w, tint, opacity)?;
+            let scrolled = self.title_scroll.get().clamp(0.0, hidden);
+            let fade = |cut: f32| (cut * 1.5).min(size * 1.6) / r.w;
+            let edges = (fade(scrolled), fade(hidden - scrolled));
+            let brush = self.fading_edges(r, edges, tint, opacity)?;
             unsafe {
+                line.SetMaxWidth(r.w + hidden + 1.0)?;
+                self.d2d_target
+                    .PushAxisAlignedClip(&rect(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 self.d2d_target.DrawTextLayout(
-                    point(r.x, r.y),
+                    point(r.x - scrolled, r.y),
                     line,
                     &brush,
-                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                    D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
+                self.d2d_target.PopAxisAlignedClip();
             }
             return Ok(());
         }
@@ -1514,10 +1541,11 @@ impl Renderer {
         Ok(())
     }
 
-    fn fading_out(
+    // see-through at both ends, by these shares of the width
+    fn fading_edges(
         &self,
-        from: f32,
-        to: f32,
+        area: Rect,
+        (left, right): (f32, f32),
         [r, g, b, a]: Color,
         opacity: f32,
     ) -> Result<ID2D1LinearGradientBrush> {
@@ -1525,16 +1553,23 @@ impl Renderer {
             position,
             color: color([r, g, b, a], opacity),
         };
+        let first = if left > 0.0 { 0.0 } else { a };
+        let last = if right > 0.0 { 0.0 } else { a };
         unsafe {
             let stops = self.d2d_target.CreateGradientStopCollection(
-                &[stop(0.0, a), stop(1.0, 0.0)],
+                &[
+                    stop(0.0, first),
+                    stop(left, a),
+                    stop(1.0 - right, a),
+                    stop(1.0, last),
+                ],
                 D2D1_GAMMA_2_2,
                 D2D1_EXTEND_MODE_CLAMP,
             )?;
             self.d2d_target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: point(from, 0.0),
-                    endPoint: point(to, 0.0),
+                    startPoint: point(area.x, 0.0),
+                    endPoint: point(area.x + area.w, 0.0),
                 },
                 None,
                 &stops,

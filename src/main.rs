@@ -367,6 +367,7 @@ impl App {
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
         if on_screen && (live || self.dirty) {
             self.present(pointer, now)?;
+            self.motion.title_overflow = self.renderer.title_overflow();
             self.dirty = self.renderer.fading(now);
         }
         if sliding && !self.visible && self.shown.settled() {
