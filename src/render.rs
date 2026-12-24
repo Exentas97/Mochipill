@@ -15,8 +15,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINE_JOIN_ROUND,
+    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
@@ -41,9 +41,10 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
-use crate::anim::{ease, water_glow, water_surface};
+use crate::anim::ease;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{accent, track_time, Art, Media, Model, Service, View};
+use crate::water::{self, Water};
 
 type Color = [f32; 4];
 
@@ -72,9 +73,12 @@ const DISPLAY_SIZE: f32 = 18.0;
 pub struct Frame<'a> {
     pub model: &'a Model,
     pub view: View,
+    pub top: f32,
     pub width: f32,
     pub height: f32,
     pub opacity: f32,
+    // 0 while the splash is on screen, 1 once it has scrolled away
+    pub leaving: f32,
     pub cover: Rect,
     pub bars: Rect,
     pub art_opacity: f32,
@@ -83,6 +87,13 @@ pub struct Frame<'a> {
     pub time: &'a str,
     pub date: &'a str,
     pub pointer: Option<(f32, f32)>,
+}
+
+struct Splash {
+    service: Service,
+    since: f64,
+    water: Water,
+    bitmap: Option<ID2D1Bitmap>,
 }
 
 const COVER_FADE: f64 = 0.35;
@@ -106,6 +117,8 @@ pub struct Renderer {
     cover: Option<Cover>,
     old_cover: Option<Cover>,
     cover_changed: f64,
+    splash: Option<Splash>,
+    scale: f32,
 }
 
 struct Canvas {
@@ -215,6 +228,8 @@ impl Renderer {
                 cover: None,
                 old_cover: None,
                 cover_changed: f64::NEG_INFINITY,
+                splash: None,
+                scale: dpi as f32 / 96.0,
             })
         }
     }
@@ -237,6 +252,7 @@ impl Renderer {
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
         self.update_cover(frame);
+        self.update_splash(frame)?;
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -254,29 +270,39 @@ impl Renderer {
     }
 
     fn draw_island(&self, f: &Frame) -> Result<()> {
-        let pill = layout::pill(f.width, f.height);
+        let pill = layout::pill(f.top, f.width, f.height);
         let radius = layout::corner_radius(pill.h);
         self.halo(f, pill, radius)?;
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
-        self.water(f, pill, radius)?;
-        unsafe {
-            self.d2d_target
-                .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        let gone = f.leaving * layout::size(View::Connected, false).1;
+        if f.view == View::Connected {
+            self.hairline(pill, radius)?;
+            self.water(0.0);
+            return self.contents(f, pill, gone);
         }
-        let p = layout::target(f.view, f.model.battery.is_some());
-        let drawn = match f.view {
-            View::Clock => self.clock(f, p),
-            View::Media => self.media(f, p),
-            View::Volume => self.volume(f, p),
-            View::Power => self.power(f, p),
-            View::Connected => self.connected(f, p),
-            View::Dashboard => self.dashboard(f, p),
-            View::Player => self.player(f, p),
+        let draw = || {
+            let splash = layout::target(View::Connected, false);
+            self.water(pill.y - splash.y - gone);
+            let drawn = self.contents(f, pill, gone);
+            self.shift(0.0);
+            drawn
+        };
+        if f.leaving < 1.0 {
+            self.inside(pill, radius, draw)?;
+        } else {
+            unsafe {
+                self.d2d_target
+                    .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            }
+            let drawn = draw();
+            unsafe { self.d2d_target.PopAxisAlignedClip() };
+            drawn?;
         }
-        .and_then(|()| self.artwork(f));
-        unsafe { self.d2d_target.PopAxisAlignedClip() };
-        drawn?;
+        self.hairline(pill, radius)
+    }
+
+    fn hairline(&self, pill: Rect, radius: f32) -> Result<()> {
         let edge = Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0);
         unsafe {
             self.d2d_target.DrawRoundedRectangle(
@@ -287,6 +313,40 @@ impl Renderer {
             );
         }
         Ok(())
+    }
+
+    fn contents(&self, f: &Frame, pill: Rect, gone: f32) -> Result<()> {
+        let splash = layout::target(View::Connected, false);
+        if f.view == View::Connected {
+            self.shift(pill.y - splash.y);
+            let drawn = self.connected(f, splash);
+            self.shift(0.0);
+            return drawn;
+        }
+        if f.leaving < 1.0 {
+            self.shift(pill.y - splash.y - gone);
+            self.connected(f, splash)?;
+        }
+        let p = layout::target(f.view, f.model.battery.is_some());
+        self.shift(pill.y - p.y + splash.h - gone);
+        match f.view {
+            View::Clock => self.clock(f, p),
+            View::Media => self.media(f, p),
+            View::Volume => self.volume(f, p),
+            View::Power => self.power(f, p),
+            View::Dashboard => self.dashboard(f, p),
+            View::Player => self.player(f, p),
+            View::Connected => Ok(()),
+        }?;
+        self.artwork(f)
+    }
+
+    fn shift(&self, y: f32) {
+        let transform = Matrix3x2 {
+            M32: y,
+            ..Matrix3x2::identity()
+        };
+        unsafe { self.d2d_target.SetTransform(&transform) };
     }
 
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
@@ -429,7 +489,8 @@ impl Renderer {
         self.text(&percent, after, SIZE, BOLD, LEFT, tint, f.opacity)?;
 
         let charge = f32::from(battery.percent) / 100.0 * f.opacity;
-        self.edge_light(layout::pill(f.width, f.height), charge, tint, f.opacity)
+        let pill = Rect::new(p.center_x() - f.width / 2.0, p.y, f.width, f.height);
+        self.edge_light(pill, charge, tint, f.opacity)
     }
 
     fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
@@ -470,34 +531,49 @@ impl Renderer {
     }
 
     fn connected(&self, f: &Frame, p: Rect) -> Result<()> {
-        let Some((service, t)) = f.model.connected(f.now) else {
+        const LOGO: f32 = 34.0;
+        const GAP: f32 = 12.0;
+        let Some(splash) = &self.splash else {
             return Ok(());
         };
-        let arrive = |delay: f32| ease((t - delay) / 0.45);
-        let logo = arrive(0.05);
-        let center = (p.x + 24.0, p.y + p.h / 2.0);
-        self.logo(service, center, 24.0 * (0.6 + 0.4 * logo), logo)?;
+        let t = (f.now - splash.since) as f32 - water::FULL;
+        let service = splash.service;
+        let ink = ink(service);
+        let arrive = |delay: f32| ease((t - delay) / 0.35);
 
-        let name = arrive(0.18);
-        let at = Rect::new(p.x + 45.0 - 8.0 * (1.0 - name), p.y, 90.0, p.h);
-        self.text(service.name(), at, 13.5, BOLD, LEFT, WHITE, name)?;
-        let status = arrive(0.32);
-        let mut at = inset(p, 17.0);
-        at.x += 8.0 * (1.0 - status);
-        let tint = [1.0, 1.0, 1.0, 0.85];
-        self.text("Connected", at, 13.0, NORMAL, RIGHT, tint, status)
+        let name_width = self.text_width(service.name(), 17.0)?;
+        let status_width = self.text_width("Connected", 12.5)?;
+        let width = LOGO + GAP + name_width.max(status_width);
+        let left = p.center_x() - width / 2.0;
+        let middle = p.y + p.h / 2.0;
+
+        let logo = arrive(0.0);
+        let size = LOGO * (0.7 + 0.3 * logo);
+        self.logo(service, (left + LOGO / 2.0, middle), size, logo)?;
+        for (text, size, weight, y, delay) in [
+            (service.name(), 17.0, BOLD, -23.5, 0.08),
+            ("Connected", 12.5, BOLD, -1.5, 0.16),
+        ] {
+            let shown = arrive(delay);
+            let rise = 6.0 * (1.0 - shown);
+            let line = Rect::new(left + LOGO + GAP, middle + y + rise, 140.0, 26.0);
+            self.text(text, line, size, weight, LEFT, ink, shown)?;
+        }
+        Ok(())
     }
 
     fn logo(&self, service: Service, center: (f32, f32), size: f32, opacity: f32) -> Result<()> {
         let scale = size / 24.0;
         let at =
             |x: f32, y: f32| point(center.0 + (x - 12.0) * scale, center.1 + (y - 12.0) * scale);
-        let [_, dark] = water_colors(service);
+        let ink = ink(service);
+        let [r, g, b] = brand(service);
+        let mark = [r, g, b, 1.0];
         match service {
             Service::Spotify => {
                 let corner = at(0.5, 0.5);
                 let disc = Rect::new(corner.x, corner.y, 23.0 * scale, 23.0 * scale);
-                self.fill(disc, disc.w / 2.0, WHITE, opacity)?;
+                self.fill(disc, disc.w / 2.0, ink, opacity)?;
                 for (a, b, c, width) in [
                     ((5.3, 8.5), (12.6, 6.2), (18.9, 9.9), 2.2),
                     ((5.9, 12.2), (12.3, 10.3), (17.6, 13.4), 1.9),
@@ -512,73 +588,99 @@ impl Renderer {
                             at(mix(a.0, b.0, c.0), mix(a.1, b.1, c.1))
                         })
                         .collect();
-                    self.line_through(&curve, width * scale, dark, opacity)?;
+                    self.line_through(&curve, width * scale, mark, opacity)?;
                 }
                 Ok(())
             }
             Service::YouTube => {
                 let corner = at(0.5, 3.9);
                 let screen = Rect::new(corner.x, corner.y, 23.0 * scale, 16.2 * scale);
-                self.fill(screen, 4.8 * scale, WHITE, opacity)?;
+                self.fill(screen, 4.8 * scale, ink, opacity)?;
                 let play = [at(10.1, 9.1), at(10.1, 14.9), at(15.1, 12.0)];
-                self.soft_polygon(&play, &self.brush(dark, opacity)?, 0.9 * scale)
+                self.soft_polygon(&play, &self.brush(mark, opacity)?, 0.9 * scale)
             }
         }
     }
 
-    fn pouring(&self, f: &Frame) -> Option<(Service, f32)> {
-        f.model
-            .connected(f.now)
-            .filter(|_| f.view == View::Connected)
-    }
-
     fn halo(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        let Some((service, t)) = self.pouring(f) else {
+        const STEPS: i32 = 28;
+        const SPREAD: f32 = 17.0;
+        let Some(splash) = self.splash.as_ref().filter(|_| f.view == View::Connected) else {
             return Ok(());
         };
-        let strength = water_glow(t);
+        let strength = water::glow((f.now - splash.since) as f32);
         if strength == 0.0 {
             return Ok(());
         }
-        let [[r, g, b, _], _] = water_colors(service);
-        const STEPS: i32 = 18;
+        let [r, g, b] = brand(splash.service);
         for i in 1..=STEPS {
-            let grow = i as f32 / STEPS as f32 * (layout::TOP - 0.5);
+            let share = i as f32 / STEPS as f32;
+            let grow = share * SPREAD;
             let ring = Rect::new(
                 pill.x - grow,
                 pill.y - grow,
                 pill.w + grow * 2.0,
                 pill.h + grow * 2.0,
             );
-            let alpha = 0.075 * (1.0 - i as f32 / (STEPS + 1) as f32);
+            let alpha = 0.06 * (1.0 - share) * (1.0 - share) + 0.004;
             self.fill(ring, radius + grow, [r, g, b, alpha], strength)?;
         }
         Ok(())
     }
 
-    fn water(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        const COLUMNS: usize = 60;
-        let Some((service, t)) = self.pouring(f) else {
+    fn update_splash(&mut self, f: &Frame) -> Result<()> {
+        let on = f.view == View::Connected;
+        let Some((service, since)) = f.model.connected().filter(|_| on || f.leaving < 1.0) else {
+            self.splash = None;
             return Ok(());
         };
-        let [light, deep] = water_colors(service);
-        let surface = |phase: f32| -> Vec<D2D_POINT_2F> {
-            (0..=COLUMNS)
-                .map(|i| {
-                    let x = i as f32 / COLUMNS as f32;
-                    point(pill.x + pill.w * x, water_surface(pill, x, t, phase))
-                })
-                .collect()
+        let mut splash = match self.splash.take() {
+            Some(splash) if splash.since == since && splash.service == service => splash,
+            _ => Splash {
+                service,
+                since,
+                water: Water::new(layout::target(View::Connected, false)),
+                bitmap: None,
+            },
         };
-        let body = |surface: &[D2D_POINT_2F]| {
-            let floor = pill.y + pill.h + 20.0;
-            let mut points = surface.to_vec();
-            points.push(point(pill.x + pill.w, floor));
-            points.push(point(pill.x, floor));
-            self.polygon(&points)
+        if on || splash.bitmap.is_none() {
+            splash.water.advance_to((f.now - since) as f32);
+            let light = brand(service);
+            let picture = splash
+                .water
+                .paint(self.scale, light, light.map(|c| c * 0.74));
+            splash.bitmap =
+                Some(self.bitmap(picture.width as u32, picture.height as u32, &picture.bgra)?);
+        }
+        self.splash = Some(splash);
+        Ok(())
+    }
+
+    fn water(&self, y: f32) {
+        let Some(bitmap) = self.splash.as_ref().and_then(|s| s.bitmap.as_ref()) else {
+            return;
         };
-        let (back, front) = (surface(1.9), surface(0.0));
-        let glow = water_glow(t);
+        let x = layout::target(View::Connected, false).x;
+        let snap = |v: f32| (v * self.scale).round() / self.scale;
+        unsafe {
+            let size = bitmap.GetSize();
+            let place = rect(Rect::new(
+                snap(x),
+                snap(y),
+                size.width / self.scale,
+                size.height / self.scale,
+            ));
+            self.d2d_target.DrawBitmap(
+                bitmap,
+                Some(&place),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
+            );
+        }
+    }
+
+    fn inside(&self, pill: Rect, radius: f32, draw: impl FnOnce() -> Result<()>) -> Result<()> {
         unsafe {
             let shape = self
                 .factory
@@ -592,33 +694,26 @@ impl Renderer {
                 opacityBrush: ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
-            let depth = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: point(0.0, pill.y),
-                endPoint: point(0.0, pill.y + pill.h),
-            };
-            let stop = |position: f32, tint: Color| D2D1_GRADIENT_STOP {
-                position,
-                color: color(tint, 1.0),
-            };
-            let stops = self.d2d_target.CreateGradientStopCollection(
-                &[stop(0.0, light), stop(1.0, deep)],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let brush = self
-                .d2d_target
-                .CreateLinearGradientBrush(&depth, None, &stops)?;
-            let (behind, body) = (body(&back)?, body(&front)?);
-            let dim = self.brush(deep, 0.6)?;
-
             self.d2d_target.PushLayer(&layer, None);
-            self.d2d_target.FillGeometry(&behind, &dim, None);
-            self.d2d_target.FillGeometry(&body, &brush, None);
-            let shine = self.line_through(&front, 1.2, WHITE, 0.45);
-            let bright = self.fill(pill, radius, light, glow * 0.22);
+            let drawn = draw();
             self.d2d_target.PopLayer();
             drop(ManuallyDrop::into_inner(layer.geometricMask));
-            shine.and(bright)
+            drawn
+        }
+    }
+
+    fn bitmap(&self, width: u32, height: u32, bgra: &[u8]) -> Result<ID2D1Bitmap> {
+        unsafe {
+            self.d2d_target.CreateBitmap(
+                D2D_SIZE_U { width, height },
+                Some(bgra.as_ptr().cast()),
+                width * 4,
+                &D2D1_BITMAP_PROPERTIES {
+                    pixelFormat: pixel_format(),
+                    dpiX: 96.0,
+                    dpiY: 96.0,
+                },
+            )
         }
     }
 
@@ -868,19 +963,7 @@ impl Renderer {
             let stride = w * 4;
             let mut pixels = vec![0u8; (stride * h) as usize];
             converter.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
-            let bitmap = self.d2d_target.CreateBitmap(
-                D2D_SIZE_U {
-                    width: w,
-                    height: h,
-                },
-                Some(pixels.as_ptr().cast()),
-                stride,
-                &D2D1_BITMAP_PROPERTIES {
-                    pixelFormat: pixel_format(),
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                },
-            )?;
+            let bitmap = self.bitmap(w, h, &pixels)?;
             Ok((bitmap, accent(&pixels)))
         }
     }
@@ -1061,10 +1144,18 @@ fn color([r, g, b, a]: Color, opacity: f32) -> D2D1_COLOR_F {
     }
 }
 
-fn water_colors(service: Service) -> [Color; 2] {
+fn brand(service: Service) -> [f32; 3] {
     match service {
-        Service::Spotify => [[0.11, 0.73, 0.33, 1.0], [0.02, 0.36, 0.16, 1.0]],
-        Service::YouTube => [[0.95, 0.09, 0.09, 1.0], [0.48, 0.0, 0.02, 1.0]],
+        Service::Spotify => [0.118, 0.843, 0.376],
+        Service::YouTube => [1.0, 0.0, 0.0],
+    }
+}
+
+// white is unreadable on spotify green
+fn ink(service: Service) -> Color {
+    match service {
+        Service::Spotify => BLACK,
+        Service::YouTube => WHITE,
     }
 }
 

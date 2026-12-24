@@ -72,19 +72,21 @@ fn main() -> Result<()> {
     ] {
         model.battery = battery;
         match name {
-            "spotify" => model.announce(Service::Spotify, NOW - 0.85),
-            "youtube" => model.announce(Service::YouTube, NOW - 0.85),
+            "spotify" => model.announce(Service::Spotify, NOW - 1.25),
+            "youtube" => model.announce(Service::YouTube, NOW - 2.2),
             _ => {}
         }
         let (width, height) = layout::size(view, battery.is_some());
         renderer.draw(&Frame {
             model: &model,
             view,
+            top: layout::top(view),
             width,
             height,
             opacity: 1.0,
-            cover: layout::cover(view).unwrap_or(layout::pill(0.0, 0.0)),
-            bars: layout::bars(view).unwrap_or(layout::pill(0.0, 0.0)),
+            leaving: 1.0,
+            cover: layout::cover(view).unwrap_or(layout::pill(0.0, 0.0, 0.0)),
+            bars: layout::bars(view).unwrap_or(layout::pill(0.0, 0.0, 0.0)),
             art_opacity: if layout::cover(view).is_some() {
                 1.0
             } else {
@@ -97,15 +99,15 @@ fn main() -> Result<()> {
             pointer: None,
         })?;
         let file = folder.join(format!("{name}.png"));
-        save(&wic, &renderer, height, &file)?;
+        save(&wic, &renderer, layout::top(view) + height, &file)?;
         println!("{}", file.display());
     }
     Ok(())
 }
 
-fn save(wic: &IWICImagingFactory, renderer: &Renderer, height: f32, file: &Path) -> Result<()> {
+fn save(wic: &IWICImagingFactory, renderer: &Renderer, bottom: f32, file: &Path) -> Result<()> {
     let (width, _) = renderer.size();
-    let rows = ((height + layout::TOP * 2.0) * DPI as f32 / 96.0) as u32;
+    let rows = ((bottom + layout::TOP) * DPI as f32 / 96.0) as u32;
     let stride = width as u32 * 4;
     let pixels = &renderer.pixels()[..(stride * rows) as usize];
     unsafe {

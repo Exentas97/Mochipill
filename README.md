@@ -17,7 +17,7 @@ small `.exe` that draws itself with native Windows APIs.
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
 | <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
 | <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
-| <img src="docs/spotify.png" width="300" alt="Spotify connected, with green water rising in the pill"> | **Spotify and YouTube** greet you with a splash when you open them |
+| <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify and YouTube** pour into the island when you open them |
 | <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
 
 It also hides itself while a full-screen app is in front, and clicks beside the
@@ -71,6 +71,7 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/model.rs` | What to show, and when |
 | `src/layout.rs` | Sizes and click areas |
 | `src/anim.rs` | Spring animation |
+| `src/water.rs` | Water simulation for the Spotify and YouTube splash |
 | `src/render.rs` | Direct2D drawing |
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |

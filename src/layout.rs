@@ -33,7 +33,7 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
         View::Media => (230.0, 38.0),
         View::Volume => (250.0, 38.0),
         View::Power => (196.0, 38.0),
-        View::Connected => (226.0, 38.0),
+        View::Connected => (250.0, 60.0),
         View::Dashboard => (348.0, 106.0),
         View::Player => (372.0, 184.0),
     }
@@ -41,7 +41,15 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
 
 pub fn target(view: View, has_battery: bool) -> Rect {
     let (w, h) = size(view, has_battery);
-    pill(w, h)
+    pill(top(view), w, h)
+}
+
+pub fn top(view: View) -> f32 {
+    match view {
+        // room to see the water fall
+        View::Connected => 34.0,
+        _ => TOP,
+    }
 }
 
 pub fn cover(view: View) -> Option<Rect> {
@@ -62,8 +70,8 @@ pub fn bars(view: View) -> Option<Rect> {
     }
 }
 
-pub fn pill(w: f32, h: f32) -> Rect {
-    Rect::new((CANVAS_W - w) / 2.0, TOP, w, h)
+pub fn pill(top: f32, w: f32, h: f32) -> Rect {
+    Rect::new((CANVAS_W - w) / 2.0, top, w, h)
 }
 
 pub fn corner_radius(h: f32) -> f32 {
@@ -164,12 +172,15 @@ mod tests {
                 let (w0, h0) = size(from, false);
                 let (w1, h1) = size(to, false);
                 let (mut w, mut h) = (Spring::fluid(w0), Spring::fluid(h0));
+                let mut y = Spring::fluid(top(from));
+                y.target = top(to);
                 w.target = w1;
                 h.target = h1;
                 for _ in 0..240 {
                     w.step(1.0 / 120.0);
                     h.step(1.0 / 120.0);
-                    let r = pill(w.value, h.value);
+                    y.step(1.0 / 120.0);
+                    let r = pill(y.value, w.value, h.value);
                     assert!(r.x >= 0.0 && r.y + r.h <= CANVAS_H, "{from:?} -> {to:?}");
                     assert!(r.w > 0.0 && r.h > 0.0);
                 }

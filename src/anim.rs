@@ -20,6 +20,10 @@ impl Spring {
         Self::new(value, 400.0, 40.0)
     }
 
+    pub fn gentle(value: f32) -> Self {
+        Self::new(value, 150.0, 24.0)
+    }
+
     fn new(value: f32, stiffness: f32, damping: f32) -> Self {
         Self {
             value,
@@ -80,27 +84,9 @@ impl RectSpring {
     }
 }
 
-pub const POUR_LENGTH: f32 = 3.4;
-const WAVE: f32 = 5.0;
-
 pub fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-pub fn water_level(t: f32) -> f32 {
-    ease((t - 0.15) / 1.25) * (1.0 - ease((t - 2.65) / 0.7))
-}
-
-pub fn water_glow(t: f32) -> f32 {
-    ease((t - 1.15) / 0.35) * (1.0 - ease((t - 2.35) / 0.4))
-}
-
-pub fn water_surface(island: Rect, x: f32, t: f32, phase: f32) -> f32 {
-    let ripple = 0.32 * (x * 9.0 + t * 6.5 + phase).sin() + 0.18 * (x * 17.0 - t * 8.0).sin();
-    let slosh = 0.5 * (x * 2.0 - 1.0) * (t * 5.5 + phase * 0.3).cos() / (1.0 + t);
-    let empty = island.y + island.h + WAVE;
-    empty - water_level(t) * (island.h + 2.0 * WAVE) + WAVE * (ripple + slosh)
 }
 
 #[cfg(test)]
@@ -113,20 +99,6 @@ mod tests {
         assert_eq!(ease(0.5), 0.5);
         assert_eq!(ease(2.0), 1.0);
         assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
-    }
-
-    #[test]
-    fn water_fills_the_island_then_drains() {
-        let island = Rect::new(80.0, 10.0, 230.0, 38.0);
-        let everywhere = |t: f32, test: fn(f32) -> bool| {
-            (0..=50).all(|i| test(water_surface(island, i as f32 / 50.0, t, 1.9)))
-        };
-        assert!(everywhere(0.0, |y| y >= 48.0), "empty at first");
-        assert!(everywhere(2.0, |y| y <= 10.0), "full while it glows");
-        assert!(everywhere(POUR_LENGTH, |y| y >= 48.0), "empty at the end");
-        assert_eq!(water_glow(1.0), 0.0);
-        assert_eq!(water_glow(2.0), 1.0);
-        assert_eq!(water_glow(POUR_LENGTH), 0.0);
     }
 
     #[test]

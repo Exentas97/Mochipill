@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::anim::POUR_LENGTH;
+use crate::water;
 
 // seconds
 const HOVER_IN: f64 = 0.12;
@@ -173,12 +173,11 @@ impl Model {
 
     pub fn announce(&mut self, service: Service, now: f64) {
         self.connected = Some((service, now));
-        self.notice = Some((View::Connected, now + f64::from(POUR_LENGTH)));
+        self.notice = Some((View::Connected, now + f64::from(water::LENGTH)));
     }
 
-    pub fn connected(&self, now: f64) -> Option<(Service, f32)> {
+    pub fn connected(&self) -> Option<(Service, f64)> {
         self.connected
-            .map(|(service, since)| (service, (now - since) as f32))
     }
 
     pub fn hold(&mut self, held: bool) {
@@ -337,7 +336,7 @@ mod tests {
         assert_eq!(m.view(), View::Clock, "already open at the start");
         m.set_services(&[Spotify, YouTube], 1.0);
         assert_eq!(m.view(), View::Connected);
-        assert_eq!(m.connected(1.5), Some((YouTube, 0.5)));
+        assert_eq!(m.connected(), Some((YouTube, 1.0)));
         m.tick(10.0);
         assert_eq!(m.view(), View::Clock, "it goes away by itself");
         m.set_services(&[Spotify], 11.0);
@@ -350,7 +349,7 @@ mod tests {
         assert_eq!(m.view(), View::Clock, "the computer was asleep");
         m.set_services(&[], 9001.0);
         m.set_services(&[Spotify], 9010.0);
-        assert_eq!(m.connected(9010.0), Some((Spotify, 0.0)), "opened again");
+        assert_eq!(m.connected(), Some((Spotify, 9010.0)), "opened again");
         m.tick(9020.0);
         m.set_services(&[Spotify, YouTube], 9100.0);
         assert_eq!(m.view(), View::Connected, "back after a while");

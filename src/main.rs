@@ -126,9 +126,11 @@ struct App {
     media: MediaWatcher,
     audio: Arc<AudioState>,
     cpu: CpuMeter,
+    top: Spring,
     width: Spring,
     height: Spring,
     opacity: Spring,
+    leaving: Spring,
     cover: RectSpring,
     bars: RectSpring,
     art_opacity: Spring,
@@ -158,11 +160,13 @@ impl App {
             media: MediaWatcher::start(wake),
             audio: audio::watch(wake),
             cpu: CpuMeter::default(),
+            top: Spring::fluid(layout::top(View::Clock)),
             width: Spring::fluid(w),
             height: Spring::fluid(h),
             opacity: Spring::smooth(1.0),
-            cover: RectSpring::new(layout::pill(0.0, 0.0)),
-            bars: RectSpring::new(layout::pill(0.0, 0.0)),
+            leaving: Spring::gentle(1.0),
+            cover: RectSpring::new(layout::pill(0.0, 0.0, 0.0)),
+            bars: RectSpring::new(layout::pill(0.0, 0.0, 0.0)),
             art_opacity: Spring::smooth(0.0),
             shown: View::Clock,
             time: String::new(),
@@ -185,7 +189,7 @@ impl App {
     }
 
     fn pill(&self) -> layout::Rect {
-        layout::pill(self.width.value, self.height.value)
+        layout::pill(self.top.value, self.width.value, self.height.value)
     }
 
     fn handle(&mut self, event: Event) -> Result<()> {
@@ -282,19 +286,27 @@ impl App {
 
         let view = self.model.view();
         if view != self.shown {
-            self.shown = view;
+            let was = std::mem::replace(&mut self.shown, view);
             self.opacity.value = 0.0;
+            self.leaving = Spring::gentle(1.0);
+            if was == View::Connected {
+                self.opacity.value = 1.0;
+                self.leaving.value = 0.0;
+            }
             self.place_artwork(view);
         }
         let (w, h) = layout::size(view, self.model.battery.is_some());
         (self.width.target, self.height.target) = (w, h);
+        self.top.target = layout::top(view);
         let mut moving = view == View::Connected || !self.cover.settled() || !self.bars.settled();
         self.cover.step(dt);
         self.bars.step(dt);
         let springs = [
+            &mut self.top,
             &mut self.width,
             &mut self.height,
             &mut self.opacity,
+            &mut self.leaving,
             &mut self.art_opacity,
         ];
         for spring in springs {
@@ -335,9 +347,11 @@ impl App {
         self.renderer.draw(&Frame {
             model: &self.model,
             view: self.shown,
+            top: self.top.value,
             width: self.width.value,
             height: self.height.value,
             opacity: self.opacity.value,
+            leaving: self.leaving.value,
             cover: self.cover.rect(),
             bars: self.bars.rect(),
             art_opacity: self.art_opacity.value,

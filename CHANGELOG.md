@@ -11,8 +11,8 @@ Notable changes to this project. The format follows
 - Installer with a Start menu shortcut, optional startup with Windows, and an
   uninstaller. It closes a running copy before updating.
 - App icon.
-- Opening Spotify or YouTube fills the island with green or red water, with the
-  logo and a short glow.
+- Opening Spotify or YouTube pours water into the island, green or red, which
+  splashes to both sides, fills it and glows around the logo.
 
 ### Changed
 
