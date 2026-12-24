@@ -25,6 +25,7 @@ const EPOCH_GAP: f64 = 11_644_473_600.0;
 pub enum Command {
     Previous,
     PlayPause,
+    Pause,
     Next,
     Seek(f64),
 }
@@ -126,6 +127,7 @@ fn execute(session: &Session, command: Command) -> Result<bool> {
     match command {
         Command::Previous => session.TrySkipPreviousAsync()?.get(),
         Command::PlayPause => session.TryTogglePlayPauseAsync()?.get(),
+        Command::Pause => session.TryPauseAsync()?.get(),
         Command::Next => session.TrySkipNextAsync()?.get(),
         Command::Seek(seconds) => {
             let start = session.GetTimelineProperties()?.StartTime()?.Duration;

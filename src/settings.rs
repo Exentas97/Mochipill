@@ -84,6 +84,7 @@ pub struct Settings {
     pub tell_busy: bool,
     pub tell_downloads: bool,
     pub clipboard: bool,
+    pub pause_when_locked: bool,
     pub place: Option<Place>,
     pub fahrenheit: bool,
     pub effects: bool,
@@ -102,6 +103,7 @@ impl Default for Settings {
             tell_busy: true,
             tell_downloads: true,
             clipboard: true,
+            pause_when_locked: true,
             place: None,
             fahrenheit: false,
             effects: true,
@@ -132,6 +134,7 @@ impl Settings {
                 "busy notices" => read(value, &mut s.tell_busy),
                 "download notices" => read(value, &mut s.tell_downloads),
                 "clipboard history" => read(value, &mut s.clipboard),
+                "pause when locked" => read(value, &mut s.pause_when_locked),
                 "fahrenheit" => read(value, &mut s.fahrenheit),
                 "weather effects" => read(value, &mut s.effects),
                 "city" => place.name = value.to_owned(),
@@ -157,6 +160,7 @@ impl Settings {
         line("busy notices", self.tell_busy.key());
         line("download notices", self.tell_downloads.key());
         line("clipboard history", self.clipboard.key());
+        line("pause when locked", self.pause_when_locked.key());
         line("fahrenheit", self.fahrenheit.key());
         line("weather effects", self.effects.key());
         if let Some(place) = &self.place {
@@ -203,6 +207,7 @@ mod tests {
             tell_busy: false,
             tell_downloads: false,
             clipboard: false,
+            pause_when_locked: false,
             place: Some(Place {
                 name: "S\u{e3}o Paulo".to_owned(),
                 latitude: -23.5475,

@@ -40,6 +40,9 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -53,8 +56,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MB_ICONASTERISK, MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE,
     ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WTS_SESSION_LOCK,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -79,6 +82,7 @@ enum Event {
     Click,
     Copied,
     CityChosen,
+    Locked,
     Scroll(f32),
     DisplayChanged,
 }
@@ -98,6 +102,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_LBUTTONUP => Event::Click,
         WM_CLIPBOARDUPDATE => Event::Copied,
         WM_CITY => Event::CityChosen,
+        WM_WTSSESSION_CHANGE if wparam.0 == WTS_SESSION_LOCK as usize => Event::Locked,
         WM_MOUSEWHEEL => Event::Scroll(f32::from((wparam.0 >> 16) as i16) / 120.0),
         WM_DISPLAYCHANGE | WM_DPICHANGED => Event::DisplayChanged,
         WM_RBUTTONUP => {
@@ -180,7 +185,10 @@ struct App {
 impl App {
     fn new(hwnd: HWND, place: Placement) -> Result<Self> {
         let raw = hwnd.0 as isize;
-        let _ = unsafe { AddClipboardFormatListener(hwnd) };
+        unsafe {
+            let _ = AddClipboardFormatListener(hwnd);
+            let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+        }
         let wake = move || unsafe {
             let _ = PostMessageW(HWND(raw as *mut _), WM_WAKE, WPARAM(0), LPARAM(0));
         };
@@ -255,6 +263,11 @@ impl App {
                 let mut settings = self.model.settings.clone();
                 settings.place = CHOSEN.lock().unwrap().take();
                 self.act(Action::Change(settings));
+            }
+            Event::Locked => {
+                if self.model.settings.pause_when_locked && self.model.is_playing() {
+                    self.media.send(Command::Pause);
+                }
             }
             Event::Copied => self.clipboard_tries = CLIPBOARD_TRIES,
             Event::Scroll(steps) => self.scroll(steps, now),
