@@ -16,7 +16,7 @@ Notable changes to this project. The format follows
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
 - Tabs in the open island, and a system page with CPU, RAM, GPU use and
-  temperature, free disk space and internet speed.
+  temperature, free disk space, internet speed and battery time left.
 - A notice when the battery is fully charged.
 - A short notice when Caps Lock or Num Lock changes.
 - Month calendar in the open island.

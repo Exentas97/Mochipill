@@ -89,10 +89,12 @@ impl Volume {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Battery {
     pub percent: u8,
     pub plugged_in: bool,
+    // what windows thinks is left, once it knows
+    pub minutes: Option<u32>,
 }
 
 impl Battery {
@@ -118,9 +120,22 @@ pub struct Stats {
     pub cpu: f32,
     pub memory: f32,
     pub sensors: Readings,
+    pub charge: f32,
 }
 
-pub const SHARES: usize = 8;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fact {
+    Cpu,
+    Memory,
+    Gpu,
+    GpuHeat,
+    Drive(usize),
+    Download,
+    Upload,
+    Battery,
+}
+
+pub const SHARES: usize = 9;
 
 impl Stats {
     // everything that is drawn as a bar
@@ -129,7 +144,17 @@ impl Stats {
         let [down, up] = self.sensors.network.map(speed_share);
         let gpu = self.sensors.gpu.unwrap_or(0.0);
         let degrees = self.sensors.gpu_degrees.unwrap_or(0.0) / 100.0;
-        [self.cpu, self.memory, first, second, down, up, gpu, degrees]
+        [
+            self.cpu,
+            self.memory,
+            first,
+            second,
+            down,
+            up,
+            gpu,
+            degrees,
+            self.charge,
+        ]
     }
 }
 
@@ -138,6 +163,14 @@ const GIGABIT: f32 = 125_000_000.0;
 
 fn speed_share(bytes: f32) -> f32 {
     (bytes / GIGABIT).sqrt().min(1.0)
+}
+
+pub fn minutes_text(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
 }
 
 pub fn speed_text(share: f32) -> String {
@@ -374,7 +407,23 @@ impl Model {
         Room {
             clock: layout::USUAL.clock + battery + seconds,
             note: self.note_width.unwrap_or(layout::USUAL.note),
+            rows: self.system_rows().len() as f32,
         }
+    }
+
+    pub fn system_rows(&self) -> Vec<Vec<Fact>> {
+        let sensors = &self.stats.sensors;
+        let gpu = sensors.gpu.map(|_| Fact::Gpu);
+        let heat = sensors.gpu_degrees.map(|_| Fact::GpuHeat);
+        let drives = (0..2).filter(|&i| sensors.drives[i].is_some());
+        let rows = [
+            vec![Fact::Cpu, Fact::Memory],
+            gpu.into_iter().chain(heat).collect(),
+            drives.map(Fact::Drive).collect(),
+            vec![Fact::Download, Fact::Upload],
+            self.battery.map(|_| Fact::Battery).into_iter().collect(),
+        ];
+        rows.into_iter().filter(|r| !r.is_empty()).collect()
     }
 
     pub fn tell(&mut self, note: Note, seconds: f64, now: f64) {
@@ -495,6 +544,7 @@ mod tests {
         Some(Battery {
             percent,
             plugged_in,
+            ..Default::default()
         })
     }
 
@@ -797,6 +847,7 @@ mod tests {
             Some(Battery {
                 percent,
                 plugged_in: true,
+                ..Default::default()
             })
         };
         let mut m = Model::default();
@@ -807,5 +858,24 @@ mod tests {
         m.tick(60.0);
         m.set_battery(battery(100), 61.0);
         assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn system_page_only_has_rows_for_what_is_there() {
+        let mut m = Model::default();
+        assert_eq!(m.system_rows().len(), 2);
+        m.battery = Some(Battery::default());
+        m.stats.sensors.gpu = Some(0.4);
+        let rows = m.system_rows();
+        assert_eq!(rows[1], [Fact::Gpu]);
+        assert_eq!(rows[3], [Fact::Battery]);
+        assert_eq!(m.room().rows, 4.0);
+    }
+
+    #[test]
+    fn times_are_short() {
+        assert_eq!(minutes_text(45), "45 min");
+        assert_eq!(minutes_text(120), "2 h");
+        assert_eq!(minutes_text(200), "3 h 20 min");
     }
 }

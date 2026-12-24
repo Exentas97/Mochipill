@@ -46,7 +46,8 @@ use crate::anim::{arrive, ease};
 use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
-    accent, speed_text, track_time, Art, Battery, Media, Model, Note, Service, Sign, View, SHARES,
+    accent, minutes_text, speed_text, track_time, Art, Battery, Fact, Media, Model, Note, Service,
+    Sign, View, SHARES,
 };
 use crate::motion::{ARROWS, CLEARED, HOVERS, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
@@ -428,9 +429,13 @@ impl Renderer {
                         opacity: 1.0 - ease(f.swapped / 0.5),
                         ..*f
                     };
-                    self.view(&old, f.last_big, layout::content(f.last_big))?;
+                    self.view(
+                        &old,
+                        f.last_big,
+                        layout::content_in(f.last_big, f.model.room()),
+                    )?;
                 }
-                self.view(f, f.big, layout::content(f.big))?;
+                self.view(f, f.big, layout::content_in(f.big, f.model.room()))?;
                 let seen = f.volume_seen * f.opacity * arrive(f.open, 0.3, 0.9);
                 if seen > 0.0 && !layout::is_small(f.view) {
                     let edge = Rect::new(pill.x, big.y, pill.w, pill.h);
@@ -1234,44 +1239,21 @@ impl Renderer {
 
     fn system(&self, f: &Frame, p: Rect) -> Result<()> {
         self.fitted(f, p, |f| {
-            let [cpu, memory, first, second, down, up, gpu, degrees] = f.stats;
-            let percent = |share: f32| format!("{:.0}%", share * 100.0);
-            let mut cells = vec![
-                (0, 0, false, "CPU".to_owned(), percent(cpu), cpu),
-                (0, 1, false, "RAM".to_owned(), percent(memory), memory),
-            ];
-            let sensors = f.model.stats.sensors;
-            let mut row = 1;
-            if sensors.gpu.is_some() {
-                let wide = sensors.gpu_degrees.is_none();
-                cells.push((row, 0, wide, "GPU".to_owned(), percent(gpu), gpu));
-                if !wide {
-                    let label = format!("{:.0}\u{b0}C", degrees * 100.0);
-                    cells.push((row, 1, false, "GPU heat".to_owned(), label, degrees));
+            let mut count = 0;
+            for (row, cells) in f.model.system_rows().iter().enumerate() {
+                for (column, cell) in cells.iter().enumerate() {
+                    let start = 0.1 + 0.05 * count as f32;
+                    count += 1;
+                    let t = arrive(f.open, start, start + 0.4);
+                    let o = f.opacity * t;
+                    let r = layout::system_cell(row, column, cells.len() == 1);
+                    let r = slid(r, 14.0 * (1.0 - t));
+                    let (name, value, share) = describe(f, *cell);
+                    self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
+                    self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
+                    let bar = Rect::new(r.x, r.y + 21.0, r.w, 4.0);
+                    self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
                 }
-                row += 1;
-            }
-            let alone = sensors.drives.iter().flatten().count() == 1;
-            for (i, (drive, used)) in sensors.drives.into_iter().zip([first, second]).enumerate() {
-                if let Some(drive) = drive {
-                    let free = format!("{} free", amount(drive.free));
-                    cells.push((row, i, alone, format!("{}:", drive.letter), free, used));
-                }
-            }
-            row += 1;
-            cells.extend([
-                (row, 0, false, "Download".to_owned(), speed_text(down), down),
-                (row, 1, false, "Upload".to_owned(), speed_text(up), up),
-            ]);
-            for (i, (row, column, wide, name, value, share)) in cells.into_iter().enumerate() {
-                let start = 0.1 + 0.07 * i as f32;
-                let t = arrive(f.open, start, start + 0.4);
-                let o = f.opacity * t;
-                let r = slid(layout::system_cell(row, column, wide), 14.0 * (1.0 - t));
-                self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
-                self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
-                let bar = Rect::new(r.x, r.y + 21.0, r.w, 4.0);
-                self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
             }
             Ok(())
         })
@@ -2016,6 +1998,40 @@ fn amount(bytes: u64) -> String {
     } else {
         format!("{gb:.1} GB")
     }
+}
+
+// name, value and how full the bar is
+fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
+    let [cpu, memory, first, second, down, up, gpu, degrees, charge] = f.stats;
+    let percent = |share: f32| format!("{:.0}%", share * 100.0);
+    let (name, value, share) = match cell {
+        Fact::Cpu => ("CPU", percent(cpu), cpu),
+        Fact::Memory => ("RAM", percent(memory), memory),
+        Fact::Gpu => ("GPU", percent(gpu), gpu),
+        Fact::GpuHeat => (
+            "GPU heat",
+            format!("{:.0}\u{b0}C", degrees * 100.0),
+            degrees,
+        ),
+        Fact::Download => ("Download", speed_text(down), down),
+        Fact::Upload => ("Upload", speed_text(up), up),
+        Fact::Drive(i) => {
+            let drive = f.model.stats.sensors.drives[i].unwrap_or_default();
+            let free = format!("{} free", amount(drive.free));
+            return (format!("{}:", drive.letter), free, [first, second][i]);
+        }
+        Fact::Battery => {
+            let battery = f.model.battery.unwrap_or_default();
+            let more = match battery.minutes {
+                _ if battery.is_full() => ", fully charged".to_owned(),
+                _ if battery.plugged_in => ", charging".to_owned(),
+                Some(minutes) => format!(", {} left", minutes_text(minutes)),
+                None => String::new(),
+            };
+            ("Battery", percent(charge) + &more, charge)
+        }
+    };
+    (name.to_owned(), value, share)
 }
 
 fn glyph(sign: Sign) -> &'static str {

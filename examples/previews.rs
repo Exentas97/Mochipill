@@ -53,6 +53,7 @@ fn main() -> Result<()> {
         day: 25,
     };
     model.stats = Stats {
+        charge: 0.15,
         cpu: 0.23,
         memory: 0.58,
         sensors: Readings {
@@ -68,10 +69,12 @@ fn main() -> Result<()> {
     let charging = Battery {
         percent: 82,
         plugged_in: true,
+        minutes: None,
     };
     let low = Battery {
         percent: 15,
         plugged_in: false,
+        minutes: Some(26),
     };
 
     for (name, view, battery) in [
@@ -88,7 +91,7 @@ fn main() -> Result<()> {
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
-        ("system", View::System, None),
+        ("system", View::System, Some(low)),
         ("calendar", View::Calendar, None),
     ] {
         // a new one each time, so no text is still fading from the picture before

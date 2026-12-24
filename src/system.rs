@@ -132,6 +132,7 @@ pub fn battery() -> Option<Battery> {
     Some(Battery {
         percent: s.BatteryLifePercent,
         plugged_in: s.ACLineStatus == 1,
+        minutes: (s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime / 60),
     })
 }
 

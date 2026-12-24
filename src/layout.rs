@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 256.0;
+pub const CANVAS_H: f32 = 300.0;
 pub const TOP: f32 = 10.0;
 
 // how wide the pills are that depend on what is in them
@@ -9,11 +9,14 @@ pub const TOP: f32 = 10.0;
 pub struct Room {
     pub clock: f32,
     pub note: f32,
+    // how many rows the system page has
+    pub rows: f32,
 }
 
 pub const USUAL: Room = Room {
     clock: 108.0,
     note: 180.0,
+    rows: 6.0,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +53,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Update => (196.0, 38.0),
         View::Dashboard => (348.0, 106.0 + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
-        View::System => (372.0, 22.0 + SYSTEM_ROWS * ROW + STRIP),
+        View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
     }
 }
@@ -234,7 +237,11 @@ pub fn tab(pill: Rect, offset: f32) -> Rect {
 
 // a big view without its tabs
 pub fn content(view: View) -> Rect {
-    let p = target(view, USUAL);
+    content_in(view, USUAL)
+}
+
+pub fn content_in(view: View, room: Room) -> Rect {
+    let p = target(view, room);
     Rect::new(p.x, p.y + STRIP, p.w, p.h - STRIP)
 }
 
@@ -243,7 +250,6 @@ pub fn tab_at(pill: Rect, count: usize, point: (f32, f32)) -> Option<usize> {
 }
 
 pub const ROW: f32 = 38.0;
-const SYSTEM_ROWS: f32 = 4.0;
 
 // a cell of the system page, or both of a row
 pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
