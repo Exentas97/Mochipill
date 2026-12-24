@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use island::anim::frame_time;
+use island::anim::{frame_time, Spring};
 use island::apps;
 use island::audio::{self, Audio};
 use island::layout::{self, Control, CANVAS_W};
@@ -34,10 +34,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, KillTimer, LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
     TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT,
-    SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD, ULW_ALPHA, WM_APP,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+    ULW_ALPHA, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -138,6 +138,9 @@ struct App {
     time: String,
     date: String,
     visible: bool,
+    // 0 tucked away above the screen, 1 in place
+    shown: Spring,
+    quitting: bool,
     dirty: bool,
     last_frame: f64,
     next_slow_check: f64,
@@ -167,6 +170,8 @@ impl App {
             time: String::new(),
             date: String::new(),
             visible: false,
+            shown: Spring::gentle(0.0),
+            quitting: false,
             dirty: true,
             last_frame: system::now(),
             next_slow_check: 0.0,
@@ -282,20 +287,28 @@ impl App {
         if self.model.update == Update::Installing && now - self.install_started > INSTALL_TIMEOUT {
             self.model.update = Update::Ready;
         }
-        let visible = !system::fullscreen_app_on(self.place.monitor, self.hwnd);
+        let covered = system::fullscreen_app_on(self.place.monitor, self.hwnd);
+        let visible = !covered && !self.quitting;
         if visible != self.visible {
             self.visible = visible;
             self.dirty = true;
-            let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
-            unsafe {
-                let _ = ShowWindow(self.hwnd, command);
+            self.shown.target = if visible { 1.0 } else { 0.0 };
+            if visible {
+                self.show_window(SW_SHOWNOACTIVATE);
             }
+        }
+    }
+
+    fn show_window(&self, command: SHOW_WINDOW_CMD) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, command);
         }
     }
 
     fn tick(&mut self) -> Result<Option<u32>> {
         let now = system::now();
-        let dt = frame_time((now - self.last_frame) as f32, self.motion.moving());
+        let was_moving = self.motion.moving() || !self.shown.settled();
+        let dt = frame_time((now - self.last_frame) as f32, was_moving);
         self.last_frame = now;
         if now >= self.next_slow_check {
             self.slow_checks(now);
@@ -311,16 +324,25 @@ impl App {
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
-        let moving = busy || self.motion.moving();
+        let sliding = !self.shown.settled();
+        self.shown.step(dt);
+        let moving = busy || sliding || self.motion.moving();
+        let on_screen = self.visible || sliding;
 
         let bars = matches!(view, View::Media | View::Player) && self.model.is_playing();
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
-        if self.visible && (live || self.dirty) {
+        if on_screen && (live || self.dirty) {
             self.present(pointer, now)?;
             self.dirty = self.renderer.fading(now);
         }
+        if sliding && !self.visible && self.shown.settled() {
+            self.show_window(SW_HIDE);
+            if self.quitting {
+                unsafe { PostQuitMessage(0) };
+            }
+        }
         Ok(match () {
-            () if !self.visible => Some(IDLE_WAIT),
+            () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
             () if bars => Some(BARS_WAIT),
             () if live => Some(POINTER_WAIT),
@@ -339,17 +361,20 @@ impl App {
             pointer,
         ))?;
         let (cx, cy) = self.renderer.size();
+        let hidden = (1.0 - self.shown.value) * self.motion.pill().h;
+        let mut at = self.place.origin;
+        at.y -= (hidden * self.place.dpi as f32 / 96.0) as i32;
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: 255,
+            SourceConstantAlpha: (self.shown.value.clamp(0.0, 1.0) * 255.0) as u8,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         unsafe {
             UpdateLayeredWindow(
                 self.hwnd,
                 HDC::default(),
-                Some(&self.place.origin),
+                Some(&at),
                 Some(&SIZE { cx, cy }),
                 self.renderer.dc(),
                 Some(&POINT::default()),
@@ -412,7 +437,12 @@ fn show_menu(hwnd: HWND) {
                 app.dirty = true;
             });
         }
-        MENU_QUIT => unsafe { PostQuitMessage(0) },
+        MENU_QUIT => {
+            with_app(|app| {
+                app.quitting = true;
+                app.next_slow_check = 0.0;
+            });
+        }
         _ => {}
     }
 }
