@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use island::anim::{RectSpring, Spring};
+use island::anim::{frame_time, RectSpring, Spring};
 use island::apps;
 use island::audio::{self, AudioState};
 use island::layout::{self, Control, CANVAS_W};
@@ -135,6 +135,8 @@ struct App {
     bars: RectSpring,
     art_opacity: Spring,
     shown: View,
+    from: View,
+    moving: bool,
     time: String,
     date: String,
     visible: bool,
@@ -169,6 +171,8 @@ impl App {
             bars: RectSpring::new(layout::pill(0.0, 0.0, 0.0)),
             art_opacity: Spring::smooth(0.0),
             shown: View::Clock,
+            from: View::Clock,
+            moving: false,
             time: String::new(),
             date: String::new(),
             visible: false,
@@ -273,7 +277,7 @@ impl App {
 
     fn tick(&mut self) -> Result<Option<u32>> {
         let now = system::now();
-        let dt = (now - self.last_frame) as f32;
+        let dt = frame_time((now - self.last_frame) as f32, self.moving);
         self.last_frame = now;
         if now >= self.next_slow_check {
             self.slow_checks(now);
@@ -286,10 +290,10 @@ impl App {
 
         let view = self.model.view();
         if view != self.shown {
-            let was = std::mem::replace(&mut self.shown, view);
+            self.from = std::mem::replace(&mut self.shown, view);
             self.opacity.value = 0.0;
             self.leaving = Spring::gentle(1.0);
-            if was == View::Connected {
+            if layout::rolls(self.from, view) {
                 self.opacity.value = 1.0;
                 self.leaving.value = 0.0;
             }
@@ -313,6 +317,7 @@ impl App {
             moving |= !spring.settled();
             spring.step(dt);
         }
+        self.moving = moving;
 
         let bars = matches!(view, View::Media | View::Player) && self.model.is_playing();
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
@@ -347,6 +352,7 @@ impl App {
         self.renderer.draw(&Frame {
             model: &self.model,
             view: self.shown,
+            from: self.from,
             top: self.top.value,
             width: self.width.value,
             height: self.height.value,

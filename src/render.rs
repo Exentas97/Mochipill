@@ -70,14 +70,16 @@ mod icon {
 
 const DISPLAY_SIZE: f32 = 18.0;
 
+#[derive(Clone, Copy)]
 pub struct Frame<'a> {
     pub model: &'a Model,
     pub view: View,
+    pub from: View,
     pub top: f32,
     pub width: f32,
     pub height: f32,
     pub opacity: f32,
-    // 0 while the splash is on screen, 1 once it has scrolled away
+    // 0 while `from` is still in place, 1 once it has scrolled away
     pub leaving: f32,
     pub cover: Rect,
     pub bars: Rect,
@@ -275,15 +277,15 @@ impl Renderer {
         self.halo(f, pill, radius)?;
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
-        let gone = f.leaving * layout::size(View::Connected, false).1;
+        let from = layout::target(f.from, f.model.battery.is_some());
+        let gone = f.leaving * from.h;
         if f.view == View::Connected {
             self.hairline(pill, radius)?;
             self.water(0.0);
             return self.contents(f, pill, gone);
         }
         let draw = || {
-            let splash = layout::target(View::Connected, false);
-            self.water(pill.y - splash.y - gone);
+            self.water(pill.y - from.y - gone);
             let drawn = self.contents(f, pill, gone);
             self.shift(0.0);
             drawn
@@ -316,29 +318,36 @@ impl Renderer {
     }
 
     fn contents(&self, f: &Frame, pill: Rect, gone: f32) -> Result<()> {
-        let splash = layout::target(View::Connected, false);
-        if f.view == View::Connected {
-            self.shift(pill.y - splash.y);
-            let drawn = self.connected(f, splash);
-            self.shift(0.0);
-            return drawn;
-        }
+        let place = |view| layout::target(view, f.model.battery.is_some());
+        let (from, to) = (place(f.from), place(f.view));
         if f.leaving < 1.0 {
-            self.shift(pill.y - splash.y - gone);
-            self.connected(f, splash)?;
+            self.shift(pill.y - from.y - gone);
+            self.view(f, f.from, from)?;
+            if layout::cover(f.view).is_none() {
+                self.artwork(f)?;
+            }
+            self.shift(pill.y - to.y + from.h - gone);
+        } else {
+            self.shift(pill.y - to.y);
         }
-        let p = layout::target(f.view, f.model.battery.is_some());
-        self.shift(pill.y - p.y + splash.h - gone);
-        match f.view {
+        self.view(f, f.view, to)?;
+        if f.leaving >= 1.0 || layout::cover(f.view).is_some() {
+            self.artwork(f)?;
+        }
+        self.shift(0.0);
+        Ok(())
+    }
+
+    fn view(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
+        match view {
             View::Clock => self.clock(f, p),
             View::Media => self.media(f, p),
             View::Volume => self.volume(f, p),
             View::Power => self.power(f, p),
+            View::Connected => self.connected(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
-            View::Connected => Ok(()),
-        }?;
-        self.artwork(f)
+        }
     }
 
     fn shift(&self, y: f32) {
@@ -630,7 +639,11 @@ impl Renderer {
 
     fn update_splash(&mut self, f: &Frame) -> Result<()> {
         let on = f.view == View::Connected;
-        let Some((service, since)) = f.model.connected().filter(|_| on || f.leaving < 1.0) else {
+        let Some((service, since)) = f
+            .model
+            .connected()
+            .filter(|_| on || (f.from == View::Connected && f.leaving < 1.0))
+        else {
             self.splash = None;
             return Ok(());
         };

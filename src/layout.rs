@@ -44,6 +44,14 @@ pub fn target(view: View, has_battery: bool) -> Rect {
     pill(top(view), w, h)
 }
 
+pub fn is_small(view: View) -> bool {
+    !matches!(view, View::Dashboard | View::Player)
+}
+
+pub fn rolls(from: View, to: View) -> bool {
+    from == View::Connected || (to != View::Connected && is_small(from) && is_small(to))
+}
+
 pub fn top(view: View) -> f32 {
     match view {
         // room to see the water fall
@@ -223,6 +231,15 @@ mod tests {
         assert!(lower_edge(p, 1.0, 1.0)
             .iter()
             .all(|&point| p.contains(point)));
+    }
+
+    #[test]
+    fn small_views_roll_into_each_other() {
+        assert!(rolls(View::Clock, View::Media));
+        assert!(rolls(View::Media, View::Clock));
+        assert!(rolls(View::Connected, View::Player));
+        assert!(!rolls(View::Media, View::Player));
+        assert!(!rolls(View::Clock, View::Connected));
     }
 
     #[test]

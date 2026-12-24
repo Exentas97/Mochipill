@@ -80,6 +80,7 @@ fn main() -> Result<()> {
         renderer.draw(&Frame {
             model: &model,
             view,
+            from: view,
             top: layout::top(view),
             width,
             height,

@@ -89,6 +89,15 @@ pub fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+// after an idle wait the clock has run on, but nothing was moving yet
+pub fn frame_time(elapsed: f32, was_moving: bool) -> f32 {
+    if was_moving {
+        elapsed
+    } else {
+        elapsed.min(1.0 / 120.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +108,15 @@ mod tests {
         assert_eq!(ease(0.5), 0.5);
         assert_eq!(ease(2.0), 1.0);
         assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
+    }
+
+    #[test]
+    fn waking_from_idle_does_not_skip_the_start() {
+        let mut width = Spring::fluid(108.0);
+        width.target = 230.0;
+        width.step(frame_time(0.5, false));
+        assert!(width.value < 112.0, "{}", width.value);
+        assert_eq!(frame_time(0.02, true), 0.02);
     }
 
     #[test]
