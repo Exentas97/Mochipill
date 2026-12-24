@@ -70,6 +70,7 @@ const CLIPBOARD_TRIES: u32 = 10;
 static CHOSEN: Mutex<Option<Place>> = Mutex::new(None);
 const MENU_WAIT: u32 = 10;
 
+const JUST_SIGNED_IN: f64 = 180.0;
 const IDLE_WAIT: u32 = 200;
 const BARS_WAIT: u32 = 33;
 const POINTER_WAIT: u32 = 50;
@@ -196,6 +197,10 @@ impl App {
         let mut model = Model::default();
         model.battery = system::battery();
         model.settings = Settings::load();
+        let new_here = system::seconds_since_sign_in().is_some_and(|s| s < JUST_SIGNED_IN);
+        if new_here && model.settings.greeting {
+            model.greet(system::hour_and_minute().0, system::now());
+        }
         let forecast = Forecast::start(wake);
         forecast.follow(model.settings.place.clone());
         let motion = Motion::new(View::Clock, model.room());

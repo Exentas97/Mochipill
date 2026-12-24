@@ -63,6 +63,7 @@ type Color = [f32; 4];
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
 const ORANGE: Color = [1.0, 0.62, 0.26, 1.0];
+const MOONLIGHT: Color = [0.72, 0.80, 1.0, 1.0];
 const SUN: Color = [1.0, 0.80, 0.30, 1.0];
 const MOON: Color = [0.80, 0.85, 1.0, 1.0];
 const RAIN: Color = [0.52, 0.76, 1.0, 1.0];
@@ -98,6 +99,8 @@ mod icon {
     pub const CLEAR: &str = "\u{E74D}";
     pub const TICK: &str = "\u{E73E}";
     pub const CLOCK: &str = "\u{E823}";
+    pub const SUN: &str = "\u{E706}";
+    pub const MOON: &str = "\u{E708}";
     pub const STAR: &str = "\u{E735}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
@@ -2564,13 +2567,16 @@ fn glyph(sign: Sign) -> &'static str {
         Sign::Bell => icon::BELL,
         Sign::Star => icon::STAR,
         Sign::Clock => icon::CLOCK,
+        Sign::Sun => icon::SUN,
+        Sign::Moon => icon::MOON,
     }
 }
 
 fn sign_tint(sign: Sign) -> Color {
     match sign {
         Sign::Busy => ORANGE,
-        Sign::Star => SUN,
+        Sign::Star | Sign::Sun => SUN,
+        Sign::Moon => MOONLIGHT,
         Sign::Download => GREEN,
         _ => WHITE,
     }

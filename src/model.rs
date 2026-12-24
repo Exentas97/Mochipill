@@ -34,6 +34,7 @@ pub const CLEAR: usize = MOST_CLIPS;
 const NONE: usize = usize::MAX;
 const NEW_YEAR_NOTICE: f64 = 10.0;
 const HOUR_NOTICE: f64 = 4.0;
+const GREETING: f64 = 7.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -292,6 +293,8 @@ pub enum Sign {
     Bell,
     Star,
     Clock,
+    Sun,
+    Moon,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -698,6 +701,15 @@ impl Model {
     pub fn season(&self) -> Option<Season> {
         let on = self.settings.seasons;
         on.then(|| Season::on(self.today)).flatten()
+    }
+
+    pub fn greet(&mut self, hour: i32, now: f64) {
+        let (sign, text) = match hour {
+            5..=11 => (Sign::Sun, "Good morning"),
+            12..=17 => (Sign::Sun, "Good afternoon"),
+            _ => (Sign::Moon, "Good evening"),
+        };
+        self.tell(Note::new(sign, text), GREETING, now);
     }
 
     // true when it should also be heard
@@ -1333,5 +1345,22 @@ mod tests {
         assert!(!m.strike(9, 12, "9:12 AM", 9000.0), "it was asleep");
         m.settings.chime = false;
         assert!(!m.strike(10, 0, "10:00 AM", 12000.0));
+    }
+
+    #[test]
+    fn greets_by_the_time_of_day() {
+        let mut m = Model::default();
+        for (hour, text) in [
+            (6, "morning"),
+            (12, "afternoon"),
+            (20, "evening"),
+            (2, "evening"),
+        ] {
+            m.greet(hour, 0.0);
+            assert_eq!(m.note().unwrap().text, format!("Good {text}"));
+        }
+        assert_eq!(m.view(), View::Note);
+        m.tick(20.0);
+        assert_eq!(m.view(), View::Clock);
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use windows::core::{w, HSTRING, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{FILETIME, HWND, RECT, SYSTEMTIME};
 use windows::Win32::Globalization::{
     GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS,
@@ -12,6 +12,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::RemoteDesktop::{
+    WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfo, WTSINFOW,
+    WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+};
 use windows::Win32::System::SystemInformation::{
     GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
@@ -172,6 +176,26 @@ pub fn drives() -> [Option<Drive>; 2] {
             Some(Drive { letter, used, free })
         });
     [found.next(), found.next()]
+}
+
+pub fn seconds_since_sign_in() -> Option<f64> {
+    let mut buffer = PWSTR::null();
+    let mut len = 0;
+    unsafe {
+        WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfo,
+            &mut buffer,
+            &mut len,
+        )
+        .ok()?;
+        let fits = len as usize >= std::mem::size_of::<WTSINFOW>();
+        let info = fits.then(|| buffer.0.cast::<WTSINFOW>().read_unaligned());
+        WTSFreeMemory(buffer.0.cast());
+        let info = info.filter(|info| info.LogonTime > 0)?;
+        Some((info.CurrentTime - info.LogonTime) as f64 / 1e7)
+    }
 }
 
 pub fn uptime_minutes() -> u64 {

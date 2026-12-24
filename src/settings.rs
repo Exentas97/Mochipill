@@ -81,6 +81,7 @@ pub struct Settings {
     pub theme: Theme,
     pub moving_edge: bool,
     pub seasons: bool,
+    pub greeting: bool,
     pub tell_locks: bool,
     pub tell_busy: bool,
     pub tell_downloads: bool,
@@ -101,6 +102,7 @@ impl Default for Settings {
             theme: Theme::Obsidian,
             moving_edge: false,
             seasons: true,
+            greeting: true,
             tell_locks: true,
             tell_busy: true,
             tell_downloads: true,
@@ -133,6 +135,7 @@ impl Settings {
                 "theme" => read(value, &mut s.theme),
                 "moving edge" => read(value, &mut s.moving_edge),
                 "seasonal looks" => read(value, &mut s.seasons),
+                "greeting" => read(value, &mut s.greeting),
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
                 "download notices" => read(value, &mut s.tell_downloads),
@@ -160,6 +163,7 @@ impl Settings {
         line("theme", self.theme.key());
         line("moving edge", self.moving_edge.key());
         line("seasonal looks", self.seasons.key());
+        line("greeting", self.greeting.key());
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
         line("download notices", self.tell_downloads.key());
@@ -208,6 +212,7 @@ mod tests {
             theme: Theme::Glass,
             moving_edge: true,
             seasons: false,
+            greeting: false,
             tell_locks: false,
             tell_busy: false,
             tell_downloads: false,
