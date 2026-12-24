@@ -1,7 +1,7 @@
 # Security
 
 Please do not open a public issue for a security problem. Report it privately
-through the repository's [Security tab](https://github.com/Exentas97/Dynamic-window-Island/security).
+through the repository's [Security tab](https://github.com/Exentas97/Mochipill/security).
 
 Fixes are made for the latest release only.
 

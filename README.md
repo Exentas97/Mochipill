@@ -1,10 +1,11 @@
-# Dynamic Window Island
+# Mochipill
 
-[![CI](https://github.com/Exentas97/Dynamic-window-Island/actions/workflows/ci.yml/badge.svg)](https://github.com/Exentas97/Dynamic-window-Island/actions/workflows/ci.yml)
+[![CI](https://github.com/Exentas97/Mochipill/actions/workflows/ci.yml/badge.svg)](https://github.com/Exentas97/Mochipill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A lightweight Dynamic Island for Windows, written in pure Rust. No Electron, no
-web view: one small `.exe` that draws itself with native Windows APIs.
+A soft, bouncy island for your Windows desktop. Mochipill is a lightweight,
+Dynamic Island-style widget written in pure Rust. No Electron, no web view: one
+small `.exe` that draws itself with native Windows APIs.
 
 <p align="center"><img src="docs/player.png" width="410" alt="Expanded media player with cover art, progress bar and controls"></p>
 
@@ -23,8 +24,8 @@ island go through to the window behind it.
 
 ## Install
 
-Download `dynamic-window-island.exe` from the
-[latest release](https://github.com/Exentas97/Dynamic-window-Island/releases/latest)
+Download `mochipill.exe` from the
+[latest release](https://github.com/Exentas97/Mochipill/releases/latest)
 and run it. There is no installer. The exe is not code-signed, so Windows
 SmartScreen may show a warning the first time.
 
@@ -40,10 +41,10 @@ You need Windows 10 or 11 and [Rust](https://rustup.rs) with the Visual Studio
 C++ build tools.
 
 ```powershell
-git clone https://github.com/Exentas97/Dynamic-window-Island
-cd Dynamic-window-Island
+git clone https://github.com/Exentas97/Mochipill
+cd Mochipill
 cargo build --release
-.\target\release\dynamic-window-island.exe
+.\target\release\mochipill.exe
 ```
 
 No Visual Studio? Use Rust's GNU toolchain instead:
@@ -82,3 +83,5 @@ and see [CHANGELOG.md](CHANGELOG.md) for what is new.
 ## License
 
 [MIT](LICENSE)
+
+Mochipill is an independent project and is not affiliated with Apple.

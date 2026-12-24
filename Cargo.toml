@@ -1,12 +1,12 @@
 [package]
-name = "dynamic-window-island"
+name = "mochipill"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
-description = "A lightweight Dynamic Island for Windows, written in pure Rust"
+description = "A soft, bouncy Dynamic Island-style widget for Windows, written in pure Rust"
 authors = ["Redwan Rahat (Exentas)"]
 license = "MIT"
-repository = "https://github.com/Exentas97/Dynamic-window-Island"
+repository = "https://github.com/Exentas97/Mochipill"
 readme = "README.md"
 keywords = ["windows", "dynamic-island", "widget", "media", "desktop"]
 categories = ["gui"]

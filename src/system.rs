@@ -159,7 +159,7 @@ fn covers(window: RECT, monitor: RECT) -> bool {
 }
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_VALUE: PCWSTR = w!("DynamicWindowIsland");
+const RUN_VALUE: PCWSTR = w!("Mochipill");
 
 pub fn starts_with_windows() -> bool {
     unsafe {

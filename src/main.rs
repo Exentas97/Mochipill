@@ -370,7 +370,7 @@ impl App {
 }
 
 fn create_window() -> Result<HWND> {
-    let class = w!("DynamicWindowIsland");
+    let class = w!("Mochipill");
     unsafe {
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW {
@@ -383,7 +383,7 @@ fn create_window() -> Result<HWND> {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class,
-            w!("Dynamic Window Island"),
+            w!("Mochipill"),
             WS_POPUP,
             0,
             0,
@@ -400,7 +400,7 @@ fn create_window() -> Result<HWND> {
 fn main() -> Result<()> {
     unsafe {
         // Held until the process ends, so a second copy exits straight away.
-        let _single = CreateMutexW(None, false, w!("DynamicWindowIsland.SingleInstance"))?;
+        let _single = CreateMutexW(None, false, w!("Mochipill.SingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }

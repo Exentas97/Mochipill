@@ -28,6 +28,6 @@ jobs:
       - name: Publish
         run: |
           cd target/release
-          sha256sum dynamic-window-island.exe > dynamic-window-island.exe.sha256
+          sha256sum mochipill.exe > mochipill.exe.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            dynamic-window-island.exe dynamic-window-island.exe.sha256
+            mochipill.exe mochipill.exe.sha256

@@ -1,4 +1,4 @@
-//! Building blocks of Dynamic Window Island.
+//! Building blocks of Mochipill.
 //!
 //! `anim`, `layout` and `model` are plain logic with no Windows calls, so they
 //! can be unit tested. `media`, `audio`, `system` and `render` talk to Windows.

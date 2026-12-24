@@ -19,5 +19,5 @@ First version.
 - Hides while a full-screen app is in front.
 - *Start with Windows* and *Quit* in the right-click menu.
 
-[Unreleased]: https://github.com/Exentas97/Dynamic-window-Island/compare/v0.1.0...main
-[0.1.0]: https://github.com/Exentas97/Dynamic-window-Island/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.1.0...main
+[0.1.0]: https://github.com/Exentas97/Mochipill/releases/tag/v0.1.0
