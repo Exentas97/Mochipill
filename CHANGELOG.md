@@ -12,6 +12,10 @@ Notable changes to this project. The format follows
   uninstaller. It closes a running copy before updating.
 - App icon.
 
+### Fixed
+
+- The island no longer freezes half open while the right-click menu is showing.
+
 ## [0.1.0] - 2026-12-25
 
 First version.

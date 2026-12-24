@@ -106,6 +106,7 @@ pub struct Model {
     pointer_inside: bool,
     pointer_changed_at: f64,
     expanded: bool,
+    held: bool,
 }
 
 impl Model {
@@ -128,7 +129,13 @@ impl Model {
         self.battery = battery;
     }
 
+    /// Keeps the island open wherever the pointer goes, while its menu is showing.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
     pub fn set_pointer(&mut self, inside: bool, now: f64) {
+        let inside = inside || self.held;
         if inside != self.pointer_inside {
             self.pointer_inside = inside;
             self.pointer_changed_at = now;
@@ -300,6 +307,21 @@ mod tests {
         assert_eq!(m.view(), View::Player, "short grace period");
         m.tick(2.3);
         assert_eq!(m.view(), View::Clock, "paused media does not hold the pill");
+    }
+
+    #[test]
+    fn stays_open_while_held() {
+        let mut m = Model::default();
+        m.hold(true);
+        m.set_pointer(false, 1.0);
+        m.tick(1.2);
+        m.set_pointer(false, 9.0);
+        m.tick(9.0);
+        assert_eq!(m.view(), View::Dashboard);
+        m.hold(false);
+        m.set_pointer(false, 10.0);
+        m.tick(10.3);
+        assert_eq!(m.view(), View::Clock);
     }
 
     #[test]
