@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::calendar::Day;
 use crate::layout;
 use crate::sensors::Readings;
 use crate::settings::Settings;
@@ -32,6 +33,7 @@ pub enum View {
     Dashboard,
     Player,
     System,
+    Calendar,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -197,6 +199,9 @@ pub struct Model {
     pointer_changed_at: f64,
     expanded: bool,
     page: Option<View>,
+    pub today: Day,
+    // months away from this one
+    pub month: i32,
     held: bool,
 }
 
@@ -320,6 +325,7 @@ impl Model {
         } else if !self.pointer_inside && rested >= HOVER_OUT {
             self.expanded = false;
             self.page = None;
+            self.month = 0;
         }
         if self.notice.is_some_and(|(_, until)| now >= until) {
             self.notice = None;
@@ -336,7 +342,7 @@ impl Model {
         let player = self.media.is_some().then_some(View::Player);
         player
             .into_iter()
-            .chain([View::Dashboard, View::System])
+            .chain([View::Dashboard, View::System, View::Calendar])
             .collect()
     }
 

@@ -43,12 +43,14 @@ use windows::Win32::Graphics::Imaging::{
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
+use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
     accent, speed_text, track_time, Art, Battery, Media, Model, Service, View, SHARES,
 };
-use crate::motion::{CLEARED, HOVERS, TABS, UPDATE, VOLUME};
+use crate::motion::{ARROWS, CLEARED, HOVERS, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
+use crate::system;
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -80,6 +82,9 @@ mod icon {
     pub const OPEN: &str = "\u{E8A7}";
     pub const HOME: &str = "\u{E80F}";
     pub const SYSTEM: &str = "\u{E9D9}";
+    pub const CALENDAR: &str = "\u{E787}";
+    pub const LEFT: &str = "\u{E76B}";
+    pub const RIGHT: &str = "\u{E76C}";
     pub const DOWNLOAD: &str = "\u{E896}";
 }
 
@@ -116,6 +121,8 @@ pub struct Frame<'a> {
     pub strip: f32,
     // from the middle to the open tab
     pub tab: f32,
+    // sits between two while the calendar turns
+    pub month: f32,
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -461,6 +468,7 @@ impl Renderer {
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
             View::System => self.system(f, p),
+            View::Calendar => self.calendar(f, p),
         }
     }
 
@@ -1187,6 +1195,7 @@ impl Renderer {
             let glyph = match page {
                 View::Player => icon::MUSIC,
                 View::System => icon::SYSTEM,
+                View::Calendar => icon::CALENDAR,
                 _ => icon::HOME,
             };
             let at = layout::tab(pill, offset);
@@ -1238,6 +1247,67 @@ impl Renderer {
             }
             Ok(())
         })
+    }
+
+    fn calendar(&self, f: &Frame, p: Rect) -> Result<()> {
+        const TURN: f32 = 60.0;
+        self.fitted(f, p, |f| {
+            let t = arrive(f.open, SECOND.0, SECOND.1);
+            let arrows = layout::month_arrows().into_iter();
+            for (i, (r, glyph)) in arrows.zip([icon::LEFT, icon::RIGHT]).enumerate() {
+                let hover = f.hover[ARROWS + i];
+                self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, 0.13], f.opacity * t * hover)?;
+                self.icon(glyph, r, 11.0, mixed(GREY, WHITE, hover), f.opacity * t)?;
+            }
+            let first = system::first_weekday();
+            for column in 0..7 {
+                let r = layout::month_cell(0, column);
+                let name = system::weekday_name(first + column as i32);
+                self.text(&name, r, 11.5, NORMAL, CENTER, GREY, f.opacity * t)?;
+            }
+            for by in [f.month.floor(), f.month.floor() + 1.0] {
+                let away = by - f.month;
+                let o = f.opacity * (1.0 - away.abs() * 1.6).max(0.0);
+                if o > 0.0 {
+                    self.shifted((away * TURN, 0.0), || self.month(f, p, by as i32, first, o))?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn month(&self, f: &Frame, p: Rect, by: i32, first: i32, opacity: f32) -> Result<()> {
+        let today = f.model.today;
+        let (year, month) = calendar::shifted(today, by);
+        let t = arrive(f.open, TITLE.0, TITLE.1);
+        let title = Rect::new(p.x, p.y + 12.0 + 6.0 * (1.0 - t), p.w, 22.0);
+        let name = system::month_title(year, month);
+        self.text(&name, title, 14.0, BOLD, CENTER, WHITE, opacity * t)?;
+        let start = (calendar::weekday(year, month, 1) - first).rem_euclid(7);
+        for day in 1..=calendar::days_in(year, month) {
+            let cell = (start + day - 1) as usize;
+            let (row, column) = (cell / 7 + 1, cell % 7);
+            let at = 0.15 + 0.06 * row as f32;
+            let t = arrive(f.open, at, at + 0.4);
+            let mut r = layout::month_cell(row, column);
+            r.y += 8.0 * (1.0 - t);
+            let is_today = by == 0 && day == today.day;
+            let tint = if is_today {
+                let dot = Rect::new(r.center_x() - 10.5, r.y, 21.0, 21.0);
+                self.fill(dot, 10.5, WHITE, opacity * t)?;
+                BLACK
+            } else if column as i32 == (5 - first).rem_euclid(7)
+                || column as i32 == (6 - first).rem_euclid(7)
+            {
+                GREY
+            } else {
+                WHITE
+            };
+            let weight = if is_today { BOLD } else { NORMAL };
+            let label = day.to_string();
+            self.text(&label, r, 12.5, weight, CENTER, tint, opacity * t)?;
+        }
+        Ok(())
     }
 
     fn player(&self, f: &Frame, p: Rect) -> Result<()> {

@@ -10,7 +10,8 @@ pub const CLEARED: f32 = 0.1;
 pub const UPDATE: usize = 4;
 pub const VOLUME: usize = 5;
 pub const TABS: usize = 7;
-pub const HOVERS: usize = TABS + 6;
+pub const ARROWS: usize = TABS + 6;
+pub const HOVERS: usize = ARROWS + 2;
 
 // scrolls to the end, rests, comes back and starts over
 fn there_and_back(t: f64, distance: f32) -> f32 {
@@ -51,6 +52,7 @@ pub struct Motion {
     hover: [Spring; HOVERS],
     strip: Spring,
     tab: Spring,
+    month: Spring,
     last_big: View,
     swapped: Spring,
     played: f32,
@@ -92,6 +94,7 @@ impl Motion {
             hover: [Spring::smooth(0.0); HOVERS],
             strip: Spring::smooth(if is_small(view) { 0.0 } else { 1.0 }),
             tab: Spring::fluid(0.0),
+            month: Spring::fluid(0.0),
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,
@@ -140,6 +143,10 @@ impl Motion {
         self.set_volume(level, model.volume_changed());
         self.set_stats(model.stats);
         self.set_tab(model);
+        self.month.target = model.month as f32;
+        if self.open == 0.0 {
+            self.month.value = self.month.target;
+        }
         let played = model.media.as_ref().map_or(0.0, |m| m.progress_at(now));
         self.set_played(played * 100.0);
     }
@@ -154,6 +161,11 @@ impl Motion {
                 let control = layout::hit(layout::content(View::Player), point)?;
                 let can_seek = model.media.as_ref().is_some_and(|m| m.can_seek);
                 (can_seek || !matches!(control, Control::Seek(_))).then(|| control.slot())
+            }
+            View::Calendar => {
+                let arrows = layout::month_arrows();
+                let over = arrows.iter().position(|r| r.contains(point))?;
+                Some(ARROWS + over)
             }
             View::Update if model.update == Update::Ready => {
                 self.pill().contains(point).then_some(UPDATE)
@@ -293,6 +305,7 @@ impl Motion {
             &mut self.title_scroll,
             &mut self.strip,
             &mut self.tab,
+            &mut self.month,
         ]
         .into_iter()
         .chain(&mut self.stats)
@@ -347,6 +360,7 @@ impl Motion {
             hover: self.hover.map(|s| s.value),
             strip: self.strip.value,
             tab: self.tab.value,
+            month: self.month.value,
             last_big: self.last_big,
             swapped: self.swapped.value,
             title_scroll: self.title_scroll.value,

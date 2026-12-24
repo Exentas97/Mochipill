@@ -2,9 +2,10 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{FILETIME, HWND, RECT};
+use windows::Win32::Foundation::{FILETIME, HWND, RECT, SYSTEMTIME};
 use windows::Win32::Globalization::{
-    GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
+    GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS,
+    LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTESTDAYNAME1, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -19,6 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
 
+use crate::calendar::Day;
 use crate::model::{Battery, Drive};
 use crate::settings::Hours;
 
@@ -43,6 +45,52 @@ pub fn time_text(hours: Hours, seconds: bool) -> String {
     };
     let len = unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, form, Some(&mut buffer)) };
     from_wide(&buffer, len)
+}
+
+pub fn today() -> Day {
+    let time = unsafe { GetLocalTime() };
+    Day {
+        year: time.wYear.into(),
+        month: time.wMonth.into(),
+        day: time.wDay.into(),
+    }
+}
+
+pub fn month_title(year: i32, month: i32) -> String {
+    let date = SYSTEMTIME {
+        wYear: year as u16,
+        wMonth: month as u16,
+        wDay: 1,
+        ..Default::default()
+    };
+    let mut buffer = [0u16; 128];
+    let len = unsafe {
+        GetDateFormatEx(
+            PCWSTR::null(),
+            ENUM_DATE_FORMATS_FLAGS(0),
+            Some(&date),
+            w!("MMMM yyyy"),
+            Some(&mut buffer),
+            PCWSTR::null(),
+        )
+    };
+    from_wide(&buffer, len)
+}
+
+fn locale(what: u32) -> String {
+    let mut buffer = [0u16; 64];
+    let len = unsafe { GetLocaleInfoEx(PCWSTR::null(), what, Some(&mut buffer)) };
+    from_wide(&buffer, len)
+}
+
+// 0 is monday
+pub fn first_weekday() -> i32 {
+    let day = locale(LOCALE_IFIRSTDAYOFWEEK).parse();
+    day.unwrap_or(0)
+}
+
+pub fn weekday_name(day: i32) -> String {
+    locale(LOCALE_SSHORTESTDAYNAME1 + day.rem_euclid(7) as u32)
 }
 
 // until the clock shows its next second
@@ -226,5 +274,13 @@ mod tests {
         assert_eq!(colons(time_text(Hours::Twelve, true)), 2);
         assert_eq!(colons(time_text(Hours::Twelve, false)), 1);
         assert!((0.0..=1.0).contains(&next_second()));
+    }
+
+    #[test]
+    fn calendar_words_come_from_windows() {
+        assert!(month_title(2026, 12).contains("2026"));
+        assert!((0..7).contains(&first_weekday()));
+        assert!((0..7).all(|day| !weekday_name(day).is_empty()));
+        assert!(today().year > 2025);
     }
 }

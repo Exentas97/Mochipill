@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use island::calendar::Day;
 use island::layout;
 use island::model::{Art, Battery, Drive, Media, Model, Service, Stats, View, Volume};
 use island::motion::Motion;
@@ -46,6 +47,11 @@ fn main() -> Result<()> {
         level: 0.64,
         muted: false,
     });
+    model.today = Day {
+        year: 2026,
+        month: 12,
+        day: 25,
+    };
     model.stats = Stats {
         cpu: 0.23,
         memory: 0.58,
@@ -82,6 +88,7 @@ fn main() -> Result<()> {
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
         ("system", View::System, None),
+        ("calendar", View::Calendar, None),
     ] {
         model.battery = battery;
         match name {

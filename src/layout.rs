@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 240.0;
+pub const CANVAS_H: f32 = 256.0;
 pub const TOP: f32 = 10.0;
 // width of the clock pill with nothing but the time
 pub const CLOCK: f32 = 108.0;
@@ -40,6 +40,7 @@ pub fn size(view: View, clock: f32) -> (f32, f32) {
         View::Dashboard => (348.0, 106.0 + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + SYSTEM_ROWS * ROW + STRIP),
+        View::Calendar => (328.0, 192.0 + STRIP),
     }
 }
 
@@ -49,7 +50,10 @@ pub fn target(view: View, clock: f32) -> Rect {
 }
 
 pub fn is_small(view: View) -> bool {
-    !matches!(view, View::Dashboard | View::Player | View::System)
+    !matches!(
+        view,
+        View::Dashboard | View::Player | View::System | View::Calendar
+    )
 }
 
 // the music pill only grows for a new song, the cover and title stay in it
@@ -76,7 +80,7 @@ fn distance_from_home(view: View) -> u8 {
         View::Volume => 3,
         View::Power => 4,
         View::Update => 5,
-        View::Connected | View::Dashboard | View::Player | View::System => 6,
+        View::Connected | View::Dashboard | View::Player | View::System | View::Calendar => 6,
     }
 }
 
@@ -238,6 +242,19 @@ pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
     Rect::new(x, p.y + 20.0 + row as f32 * ROW, w, 16.0)
 }
 
+pub fn month_arrows() -> [Rect; 2] {
+    let p = content(View::Calendar);
+    [p.x + 18.0, p.x + p.w - 46.0].map(|x| Rect::new(x, p.y + 11.0, 28.0, 24.0))
+}
+
+// row 0 has the names of the days
+pub fn month_cell(row: usize, column: usize) -> Rect {
+    let p = content(View::Calendar);
+    let w = (p.w - 36.0) / 7.0;
+    let (x, y) = (p.x + 18.0 + column as f32 * w, p.y + 37.0);
+    Rect::new(x, y + row as f32 * 21.0, w, 21.0)
+}
+
 const BUTTON: f32 = 44.0;
 
 pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {
@@ -287,7 +304,7 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 10] = [
+    const ALL: [View; 11] = [
         View::Clock,
         View::Media,
         View::Song,
@@ -298,6 +315,7 @@ mod tests {
         View::Dashboard,
         View::Player,
         View::System,
+        View::Calendar,
     ];
 
     fn player() -> Rect {

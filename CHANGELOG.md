@@ -17,6 +17,7 @@ Notable changes to this project. The format follows
   pink *Update available* pill until you click it.
 - Tabs in the open island, and a system page with CPU, RAM, GPU use and
   temperature, free disk space and internet speed.
+- Month calendar in the open island.
 - Clock settings in the right-click menu: 12 or 24 hours, seconds, and
   five clock styles.
 - Click the cover in the player to open the app that is playing.

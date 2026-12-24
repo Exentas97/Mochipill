@@ -277,6 +277,13 @@ impl App {
                 return;
             }
         }
+        if self.model.view() == View::Calendar {
+            let arrows = layout::month_arrows();
+            if let Some(i) = arrows.iter().position(|r| r.contains(point)) {
+                self.model.month += [-1, 1][i];
+            }
+            return;
+        }
         if self.model.view() == View::Update {
             if self.model.update == Update::Ready {
                 self.install_started = now;
@@ -342,6 +349,7 @@ impl App {
         if time != self.time {
             self.time = time;
             self.date = system::date_text();
+            self.model.today = system::today();
             self.dirty = true;
         }
     }
