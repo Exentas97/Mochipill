@@ -1,0 +1,58 @@
+[package]
+name = "dynamic-window-island"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "A lightweight Dynamic Island for Windows, written in pure Rust"
+authors = ["Redwan Rahat (Exentas)"]
+license = "MIT"
+repository = "https://github.com/Exentas97/Dynamic-window-Island"
+readme = "README.md"
+keywords = ["windows", "dynamic-island", "widget", "media", "desktop"]
+categories = ["gui"]
+
+[lib]
+name = "island"
+
+# Kept at 0.58: from 0.59 on, building with the GNU toolchain needs a separate
+# dlltool and assembler, which would make setup harder for contributors.
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Foundation",
+    "Foundation_Numerics",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

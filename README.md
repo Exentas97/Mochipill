@@ -1,0 +1,84 @@
+# Dynamic Window Island
+
+[![CI](https://github.com/Exentas97/Dynamic-window-Island/actions/workflows/ci.yml/badge.svg)](https://github.com/Exentas97/Dynamic-window-Island/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A lightweight Dynamic Island for Windows, written in pure Rust. No Electron, no
+web view: one small `.exe` that draws itself with native Windows APIs.
+
+<p align="center"><img src="docs/player.png" width="410" alt="Expanded media player with cover art, progress bar and controls"></p>
+
+## Features
+
+| | |
+|---|---|
+| <img src="docs/clock.png" width="300" alt="Clock pill"> | **Clock**, with battery level on laptops |
+| <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
+| <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
+| <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
+| <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
+
+It also hides itself while a full-screen app is in front, and clicks beside the
+island go through to the window behind it.
+
+## Install
+
+Download `dynamic-window-island.exe` from the
+[latest release](https://github.com/Exentas97/Dynamic-window-Island/releases/latest)
+and run it. There is no installer. The exe is not code-signed, so Windows
+SmartScreen may show a warning the first time.
+
+## Usage
+
+- **Hover** or **click** to expand.
+- **Click** the buttons to control playback, or the progress bar to seek.
+- **Right-click** for *Start with Windows* and *Quit*.
+
+## Build
+
+You need Windows 10 or 11 and [Rust](https://rustup.rs) with the Visual Studio
+C++ build tools.
+
+```powershell
+git clone https://github.com/Exentas97/Dynamic-window-Island
+cd Dynamic-window-Island
+cargo build --release
+.\target\release\dynamic-window-island.exe
+```
+
+No Visual Studio? Use Rust's GNU toolchain instead:
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-gnu
+cargo +stable-x86_64-pc-windows-gnu build --release
+```
+
+## Project layout
+
+| File | Purpose |
+|---|---|
+| `src/main.rs` | Window, input and main loop |
+| `src/model.rs` | What to show, and when |
+| `src/layout.rs` | Sizes and click areas |
+| `src/anim.rs` | Spring animation |
+| `src/render.rs` | Direct2D drawing |
+| `src/media.rs` | Now playing and playback control |
+| `src/audio.rs` | Volume and sound level |
+| `src/system.rs` | Clock, battery, CPU, RAM, startup |
+
+Run the tests with `cargo test`. After a visual change, update the pictures with
+`cargo run --example previews -- docs`.
+
+## Known limits
+
+- Shows on the primary monitor only.
+- The normal Windows volume popup still appears as well.
+
+## Contributing
+
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md),
+and see [CHANGELOG.md](CHANGELOG.md) for what is new.
+
+## License
+
+[MIT](LICENSE)
