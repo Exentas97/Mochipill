@@ -4,7 +4,9 @@ use std::sync::Arc;
 use island::calendar::Day;
 use island::gpu::Card;
 use island::layout;
-use island::model::{Art, Battery, Drive, Media, Model, Note, Service, Sign, Stats, View, Volume};
+use island::model::{
+    Art, Battery, Drive, Media, Message, Model, Note, Service, Sign, Stats, View, Volume,
+};
 use island::motion::Motion;
 use island::render::Renderer;
 use island::sensors::Readings;
@@ -114,6 +116,7 @@ fn main() -> Result<()> {
         ("discord", View::Connected, None),
         ("steam", View::Connected, None),
         ("game", View::Game, None),
+        ("message", View::Message, None),
         ("update", View::Update, None),
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
@@ -132,6 +135,15 @@ fn main() -> Result<()> {
             "netflix" => model.announce(Service::Netflix, NOW - 2.2),
             "discord" => model.announce(Service::Discord, NOW - 2.2),
             "steam" => model.announce(Service::Steam, NOW - 2.2),
+            "message" => model.received(
+                Message {
+                    app: String::new(),
+                    title: "Sam".to_owned(),
+                    text: "Are we still on for tonight?".to_owned(),
+                    logo: None,
+                },
+                NOW,
+            ),
             "note" => {
                 let note = Note::new(Sign::Locked, "Caps Lock on");
                 model.note_width = Some(renderer.note_width(&note));

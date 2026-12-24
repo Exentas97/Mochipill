@@ -47,6 +47,10 @@ impl Menu {
             &mut s.seasons
         })?;
         let notices = menu.group("Notices")?;
+        menu.switch(notices, "Notifications from other apps", settings, |s| {
+            &mut s.notifications
+        })?;
+        menu.line(notices)?;
         menu.switch(notices, "Greeting when the PC starts", settings, |s| {
             &mut s.greeting
         })?;

@@ -14,6 +14,7 @@ use island::audio::{self, Audio};
 use island::chime;
 use island::clipboard;
 use island::downloads;
+use island::inbox::Inbox;
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
@@ -170,6 +171,7 @@ struct App {
     forecast: Forecast,
     clipboard_tries: u32,
     downloads: Receiver<PathBuf>,
+    inbox: Inbox,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
     motion: Motion,
@@ -218,6 +220,7 @@ impl App {
             forecast,
             clipboard_tries: 0,
             downloads: downloads::watch(wake),
+            inbox: Inbox::start(wake),
             update_seen: None,
             install_started: 0.0,
             motion,
@@ -252,6 +255,11 @@ impl App {
                 self.model.set_volume(self.audio.volume(), now);
                 self.model.stats.sensors = self.sensors.readings();
                 self.model.set_weather(self.forecast.now());
+                if let Some(message) = self.inbox.newest() {
+                    if self.model.settings.notifications {
+                        self.model.received(message, now);
+                    }
+                }
                 if let Some(file) = self.downloads.try_iter().last() {
                     self.model.downloaded(file, now);
                 }
@@ -333,6 +341,13 @@ impl App {
                 self.model.turn_to(pages[i]);
                 return;
             }
+        }
+        if self.model.view() == View::Message {
+            self.model.dismiss();
+            if let Some(message) = self.model.message.clone() {
+                std::thread::spawn(move || apps::show(&message.app, &message.title));
+            }
+            return;
         }
         if self.model.view() == View::Note {
             if let Some(file) = self.model.clickable().cloned() {
@@ -532,6 +547,7 @@ impl App {
         self.motion.aim(view, self.model.room());
         let looking = self.motion.is_open() || self.model.gaming;
         self.sensors.look(looking && self.visible);
+        self.inbox.listen(self.model.settings.notifications);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = self.motion.scene_moves()

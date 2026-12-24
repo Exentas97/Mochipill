@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod downloads;
 pub mod gpu;
 pub mod http;
+pub mod inbox;
 pub mod layout;
 pub mod media;
 pub mod model;

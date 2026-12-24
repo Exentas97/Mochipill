@@ -35,6 +35,7 @@ const NONE: usize = usize::MAX;
 const NEW_YEAR_NOTICE: f64 = 10.0;
 const HOUR_NOTICE: f64 = 4.0;
 const GREETING: f64 = 7.0;
+const MESSAGE_NOTICE: f64 = 6.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -60,6 +61,7 @@ pub enum View {
     Note,
     Update,
     Game,
+    Message,
     Dashboard,
     Player,
     System,
@@ -314,6 +316,16 @@ impl Note {
     }
 }
 
+// a notification from another app
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    // to open it with
+    pub app: String,
+    pub title: String,
+    pub text: String,
+    pub logo: Option<Arc<Art>>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Locks {
     pub caps: bool,
@@ -366,6 +378,8 @@ pub struct Model {
     expanded: bool,
     page: Option<View>,
     pub today: Day,
+    // kept while it fades away
+    pub message: Option<Message>,
     // a full screen game is running
     pub gaming: bool,
     hour: Option<i32>,
@@ -608,6 +622,15 @@ impl Model {
         }
     }
 
+    pub fn dismiss(&mut self) {
+        self.notice = None;
+    }
+
+    pub fn received(&mut self, message: Message, now: f64) {
+        self.message = Some(message);
+        self.notice = Some((View::Message, now + MESSAGE_NOTICE));
+    }
+
     pub fn downloaded(&mut self, file: PathBuf, now: f64) {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         if self.settings.tell_downloads {
@@ -831,6 +854,7 @@ impl Model {
             return self.notice.map_or(View::Update, |(view, _)| view);
         }
         match (self.expanded, &self.notice) {
+            (true, Some((View::Message, _))) => View::Message,
             (true, Some((View::Note, _))) if self.clickable().is_some() => View::Note,
             (true, _) => self.open_page(),
             (false, Some((View::Song, _))) if !self.is_playing() => View::Clock,
@@ -1407,5 +1431,23 @@ mod tests {
         assert_eq!(m.game_facts().len(), 1, "only what windows gives");
         m.gaming = false;
         assert_ne!(m.view(), View::Game);
+    }
+
+    #[test]
+    fn a_message_can_be_clicked_before_it_leaves() {
+        let mut m = Model::default();
+        let message = Message {
+            app: "Chat".to_owned(),
+            title: "Sam".to_owned(),
+            text: "see you at 8".to_owned(),
+            logo: None,
+        };
+        m.received(message, 0.0);
+        m.set_pointer(true, 1.0);
+        m.tick(2.0);
+        assert_eq!(m.view(), View::Message, "does not open under the pointer");
+        m.set_pointer(false, 3.0);
+        m.tick(20.0);
+        assert_eq!(m.view(), View::Clock);
     }
 }

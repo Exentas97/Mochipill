@@ -163,17 +163,22 @@ impl ArtCache {
         }
         if self.checks < CHECKS {
             self.checks += 1;
-            if let Some(bytes) = source.and_then(|s| download(&s).ok()) {
-                let mut hasher = DefaultHasher::new();
-                bytes.hash(&mut hasher);
-                let id = hasher.finish();
-                if self.art.as_ref().map(|a| a.id) != Some(id) {
-                    self.art = Some(Arc::new(Art { id, bytes }));
+            if let Some(art) = source.and_then(|s| load_art(&s).ok()) {
+                if self.art.as_ref().map(|a| a.id) != Some(art.id) {
+                    self.art = Some(art);
                 }
             }
         }
         self.art.clone()
     }
+}
+
+pub fn load_art(source: &IRandomAccessStreamReference) -> Result<Arc<Art>> {
+    let bytes = download(source)?;
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let id = hasher.finish();
+    Ok(Arc::new(Art { id, bytes }))
 }
 
 fn download(source: &IRandomAccessStreamReference) -> Result<Vec<u8>> {

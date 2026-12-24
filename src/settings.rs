@@ -84,6 +84,7 @@ pub struct Settings {
     pub quote: bool,
     pub game_bar: bool,
     pub greeting: bool,
+    pub notifications: bool,
     pub tell_locks: bool,
     pub tell_busy: bool,
     pub tell_downloads: bool,
@@ -107,6 +108,7 @@ impl Default for Settings {
             quote: true,
             game_bar: false,
             greeting: true,
+            notifications: false,
             tell_locks: true,
             tell_busy: true,
             tell_downloads: true,
@@ -141,6 +143,7 @@ impl Settings {
                 "seasonal looks" => read(value, &mut s.seasons),
                 "game bar" => read(value, &mut s.game_bar),
                 "quote of the day" => read(value, &mut s.quote),
+                "windows notifications" => read(value, &mut s.notifications),
                 "greeting" => read(value, &mut s.greeting),
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
@@ -171,6 +174,7 @@ impl Settings {
         line("seasonal looks", self.seasons.key());
         line("game bar", self.game_bar.key());
         line("quote of the day", self.quote.key());
+        line("windows notifications", self.notifications.key());
         line("greeting", self.greeting.key());
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
@@ -223,6 +227,7 @@ mod tests {
             quote: false,
             game_bar: true,
             greeting: false,
+            notifications: true,
             tell_locks: false,
             tell_busy: false,
             tell_downloads: false,

@@ -225,7 +225,10 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
-    wording: [Wording; 10],
+    logo: Option<Cover>,
+    old_logo: Option<Cover>,
+    logo_changed: f64,
+    wording: [Wording; 12],
     now: f64,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
@@ -340,6 +343,9 @@ impl Renderer {
                 display_font,
                 cover: None,
                 old_cover: None,
+                logo: None,
+                old_logo: None,
+                logo_changed: f64::NEG_INFINITY,
                 cover_changed: f64::NEG_INFINITY,
                 splash: None,
                 wording: Default::default(),
@@ -375,6 +381,7 @@ impl Renderer {
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
         self.now = frame.now;
         self.update_cover(frame);
+        self.update_logo(frame);
         self.update_wording(frame);
         self.update_splash(frame)?;
         let bounds = RECT {
@@ -593,6 +600,7 @@ impl Renderer {
             View::Note => self.note(f, p),
             View::Update => self.update(f, p),
             View::Game => self.game(f, p),
+            View::Message => self.message(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
             View::System => self.system(f, p),
@@ -768,7 +776,8 @@ impl Renderer {
     }
 
     pub fn fading(&self, now: f64) -> bool {
-        self.new_cover(now) || self.wording.iter().any(|w| now - w.since < WORDING_FADE)
+        let logo = now - self.logo_changed < COVER_FADE;
+        logo || self.new_cover(now) || self.wording.iter().any(|w| now - w.since < WORDING_FADE)
     }
 
     fn new_cover(&self, now: f64) -> bool {
@@ -778,6 +787,7 @@ impl Renderer {
     fn update_wording(&mut self, f: &Frame) {
         let media = f.model.seen_media();
         let note = f.model.note();
+        let message = f.model.message.as_ref();
         // counts unseen while the page is closed
         let timer = match f.big {
             View::Tools if f.open > 0.0 => timer_text(f),
@@ -796,6 +806,8 @@ impl Renderer {
             note.map_or(String::new(), |n| glyph(n.sign).to_owned()),
             timer,
             f.model.weather_text(),
+            message.map_or(String::new(), |m| m.title.clone()),
+            message.map_or(String::new(), |m| m.text.clone()),
         ];
         let clock = clock_face(f.model.settings.clock_style);
         for (i, (wording, text)) in self.wording.iter_mut().zip(words).enumerate() {
@@ -1351,6 +1363,29 @@ impl Renderer {
         const LONGEST: f32 = 300.0;
         let text = self.text_width(&note.text, 13.5).unwrap_or(0.0);
         (text + NOTE_ICON + NOTE_GAP + 40.0).min(LONGEST).ceil()
+    }
+
+    fn message(&self, f: &Frame, p: Rect) -> Result<()> {
+        let Some(message) = f.model.message.as_ref() else {
+            return Ok(());
+        };
+        let place = Rect::new(p.x + 15.0, p.y + 12.0, 32.0, 32.0);
+        let t = ease(((f.now - self.logo_changed) / COVER_FADE) as f32);
+        for (logo, seen) in [(&self.old_logo, 1.0 - t), (&self.logo, t)] {
+            let o = f.opacity * seen;
+            match logo.as_ref().filter(|l| l.bitmap.is_some()) {
+                Some(_) => self.cover(logo, place, 7.0, o)?,
+                None => self.icon(icon::BELL, place, 19.0, WHITE, o)?,
+            }
+        }
+        let x = place.x + place.w + 12.0;
+        let w = p.x + p.w - 20.0 - x;
+        let alone = message.text.is_empty();
+        let y = p.y + if alone { 18.0 } else { 9.0 };
+        let line = Rect::new(x, y, w, 20.0);
+        self.text(&message.title, line, 14.0, BOLD, LEFT, WHITE, f.opacity)?;
+        let line = Rect::new(x, p.y + 28.0, w, 18.0);
+        self.text(&message.text, line, 12.5, NORMAL, LEFT, GREY, f.opacity)
     }
 
     fn game(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -2112,6 +2147,15 @@ impl Renderer {
         }
         if !self.new_cover(f.now) {
             self.old_cover = None;
+        }
+    }
+
+    fn update_logo(&mut self, f: &Frame) {
+        let logo = f.model.message.as_ref().and_then(|m| m.logo.as_ref());
+        if logo.map(|l| l.id) != self.logo.as_ref().map(|l| l.id) {
+            let new = logo.map(|logo| self.load_cover(logo));
+            self.old_logo = std::mem::replace(&mut self.logo, new);
+            self.logo_changed = f.now;
         }
     }
 

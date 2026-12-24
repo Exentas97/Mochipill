@@ -60,6 +60,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Note => (room.note, 38.0),
         View::Update => (196.0, 38.0),
         View::Game => (room.game, 30.0),
+        View::Message => (308.0, 56.0),
         View::Dashboard => (348.0, 106.0 + room.home + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
@@ -112,13 +113,14 @@ fn distance_from_home(view: View) -> u8 {
         View::Note => 5,
         View::Update => 6,
         View::Game => 7,
+        View::Message => 8,
         View::Connected
         | View::Dashboard
         | View::Player
         | View::System
         | View::Calendar
         | View::Tools
-        | View::Clipboard => 8,
+        | View::Clipboard => 9,
     }
 }
 
@@ -387,7 +389,8 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 15] = [
+    const ALL: [View; 16] = [
+        View::Message,
         View::Game,
         View::Clock,
         View::Media,

@@ -21,10 +21,14 @@ winresource = { version = "0.1", default-features = false }
 [dependencies.windows]
 version = "0.58"
 features = [
+    "ApplicationModel",
     "Foundation",
+    "Foundation_Collections",
     "Foundation_Numerics",
     "Media_Control",
     "Storage_Streams",
+    "UI_Notifications",
+    "UI_Notifications_Management",
     "Wdk_Graphics_Direct3D",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",

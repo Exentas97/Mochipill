@@ -40,6 +40,7 @@ Notable changes to this project. The format follows
 - A quote for every day on the home page.
 - CPU, GPU and heat in a small bar during full screen games, for those who turn it
   on. Clicks go through it.
+- Notifications from other apps, for those who turn them on. A click opens the app.
 - A glass look: see-through, with light along the edges.
 - Clock settings in the right-click menu: 12 or 24 hours, seconds, and
   five clock styles.
