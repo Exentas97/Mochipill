@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::layout;
+use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::water;
 
@@ -108,16 +109,33 @@ pub struct Drive {
 pub struct Stats {
     pub cpu: f32,
     pub memory: f32,
-    pub drives: [Option<Drive>; 2],
+    pub sensors: Readings,
 }
 
-pub const SHARES: usize = 4;
+pub const SHARES: usize = 6;
 
 impl Stats {
     // everything that is drawn as a bar
     pub fn shares(&self) -> [f32; SHARES] {
-        let [first, second] = self.drives.map(|d| d.map_or(0.0, |d| d.used));
-        [self.cpu, self.memory, first, second]
+        let [first, second] = self.sensors.drives.map(|d| d.map_or(0.0, |d| d.used));
+        let [down, up] = self.sensors.network.map(speed_share);
+        [self.cpu, self.memory, first, second, down, up]
+    }
+}
+
+// a gigabit fills the bar, and slow connections still show something
+const GIGABIT: f32 = 125_000_000.0;
+
+fn speed_share(bytes: f32) -> f32 {
+    (bytes / GIGABIT).sqrt().min(1.0)
+}
+
+pub fn speed_text(share: f32) -> String {
+    let bytes = share * share * GIGABIT;
+    match bytes {
+        b if b >= 9_950_000.0 => format!("{:.0} MB/s", b / 1e6),
+        b if b >= 999_500.0 => format!("{:.1} MB/s", b / 1e6),
+        b => format!("{:.0} KB/s", b / 1e3),
     }
 }
 
@@ -666,5 +684,16 @@ mod tests {
         m.tick(100.0);
         m.expand();
         assert_eq!(m.view(), View::Dashboard);
+    }
+
+    #[test]
+    fn speeds_read_the_same_after_the_bar() {
+        let read = |bytes| speed_text(speed_share(bytes));
+        assert_eq!(read(0.0), "0 KB/s");
+        assert_eq!(read(340_000.0), "340 KB/s");
+        assert_eq!(read(999_900.0), "1.0 MB/s");
+        assert_eq!(read(2_400_000.0), "2.4 MB/s");
+        assert_eq!(read(48_000_000.0), "48 MB/s");
+        assert!(speed_share(9e9) <= 1.0);
     }
 }

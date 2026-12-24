@@ -44,7 +44,9 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Battery, Media, Model, Service, View, SHARES};
+use crate::model::{
+    accent, speed_text, track_time, Art, Battery, Media, Model, Service, View, SHARES,
+};
 use crate::motion::{CLEARED, HOVERS, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::water::{self, Water};
@@ -1195,13 +1197,13 @@ impl Renderer {
 
     fn system(&self, f: &Frame, p: Rect) -> Result<()> {
         self.fitted(f, p, |f| {
-            let [cpu, memory, first, second] = f.stats;
+            let [cpu, memory, first, second, down, up] = f.stats;
             let percent = |share: f32| format!("{:.0}%", share * 100.0);
             let mut cells = vec![
                 (0, 0, false, "CPU".to_owned(), percent(cpu), cpu),
                 (0, 1, false, "RAM".to_owned(), percent(memory), memory),
             ];
-            let drives = f.model.stats.drives;
+            let drives = f.model.stats.sensors.drives;
             let alone = drives.iter().flatten().count() == 1;
             for (i, (drive, used)) in drives.into_iter().zip([first, second]).enumerate() {
                 if let Some(drive) = drive {
@@ -1209,6 +1211,10 @@ impl Renderer {
                     cells.push((1, i, alone, format!("{}:", drive.letter), free, used));
                 }
             }
+            cells.extend([
+                (2, 0, false, "Download".to_owned(), speed_text(down), down),
+                (2, 1, false, "Upload".to_owned(), speed_text(up), up),
+            ]);
             for (i, (row, column, wide, name, value, share)) in cells.into_iter().enumerate() {
                 let start = 0.1 + 0.07 * i as f32;
                 let t = arrive(f.open, start, start + 0.4);

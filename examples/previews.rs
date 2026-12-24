@@ -5,6 +5,7 @@ use island::layout;
 use island::model::{Art, Battery, Drive, Media, Model, Service, Stats, View, Volume};
 use island::motion::Motion;
 use island::render::Renderer;
+use island::sensors::Readings;
 
 use windows::core::{Result, HSTRING};
 use windows::Win32::Foundation::GENERIC_WRITE;
@@ -48,10 +49,13 @@ fn main() -> Result<()> {
     model.stats = Stats {
         cpu: 0.23,
         memory: 0.58,
-        drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
-            let free = gb << 30;
-            Some(Drive { letter, used, free })
-        }),
+        sensors: Readings {
+            network: [2.4e6, 3.1e5],
+            drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
+                let free = gb << 30;
+                Some(Drive { letter, used, free })
+            }),
+        },
     };
     let charging = Battery {
         percent: 82,

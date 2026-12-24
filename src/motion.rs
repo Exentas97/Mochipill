@@ -192,7 +192,7 @@ impl Motion {
     fn set_stats(&mut self, stats: Stats) {
         let hidden = self.open == 0.0;
         for (spring, value) in self.stats.iter_mut().zip(stats.shares()) {
-            spring.target = (value * 100.0).round();
+            spring.target = value * 100.0;
             if hidden {
                 spring.value = spring.target;
             }

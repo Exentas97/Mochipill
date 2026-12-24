@@ -12,6 +12,7 @@ use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
 use island::motion::Motion;
 use island::render::Renderer;
+use island::sensors::Sensors;
 use island::settings::Settings;
 use island::system::{self, CpuMeter};
 use island::update::Updater;
@@ -139,6 +140,7 @@ struct App {
     audio: Audio,
     cpu: CpuMeter,
     updater: Updater,
+    sensors: Sensors,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
     motion: Motion,
@@ -173,6 +175,7 @@ impl App {
             audio: audio::watch(wake),
             cpu: CpuMeter::default(),
             updater: Updater::start(wake),
+            sensors: Sensors::start(wake),
             update_seen: None,
             install_started: 0.0,
             motion,
@@ -205,6 +208,7 @@ impl App {
             Event::Refresh => {
                 self.model.set_media(self.media.current(), now);
                 self.model.set_volume(self.audio.volume(), now);
+                self.model.stats.sensors = self.sensors.readings();
                 let version = self.updater.version();
                 if version != self.update_seen && self.model.update != Update::Installing {
                     self.update_seen = version;
@@ -353,11 +357,8 @@ impl App {
         self.model.stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
-            drives: self.model.stats.drives,
+            sensors: self.model.stats.sensors,
         };
-        if self.motion.is_open() {
-            self.model.stats.drives = system::drives();
-        }
         // the installer should have closed us by now
         if self.model.update == Update::Installing && now - self.install_started > INSTALL_TIMEOUT {
             self.model.update = Update::Ready;
@@ -399,6 +400,7 @@ impl App {
 
         let view = self.model.view();
         self.motion.aim(view, self.model.clock_width());
+        self.sensors.look(self.motion.is_open() && self.visible);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
