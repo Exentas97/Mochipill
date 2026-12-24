@@ -80,7 +80,7 @@ pub struct Frame<'a> {
     pub width: f32,
     pub height: f32,
     pub opacity: f32,
-    // 0 while `from` is still in place, 1 once it has scrolled away
+    // 0 while the old view is in place, 1 once it is gone
     pub leaving: f32,
     pub cover: Rect,
     pub bars: Rect,
@@ -279,15 +279,15 @@ impl Renderer {
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
         let from = layout::target(f.from, f.model.battery.is_some());
-        let gone = f.leaving * from.h;
+        let (old, new) = layout::roll(f.from, f.view, f.leaving);
         if f.view == View::Connected {
             self.hairline(pill, radius)?;
             self.water(0.0);
-            return self.contents(f, pill, gone);
+            return self.contents(f, pill, old, new);
         }
         let draw = || {
-            self.water(pill.y - from.y - gone);
-            let drawn = self.contents(f, pill, gone);
+            self.water(pill.y - from.y + old);
+            let drawn = self.contents(f, pill, old, new);
             self.shift(0.0);
             drawn
         };
@@ -318,16 +318,16 @@ impl Renderer {
         Ok(())
     }
 
-    fn contents(&self, f: &Frame, pill: Rect, gone: f32) -> Result<()> {
+    fn contents(&self, f: &Frame, pill: Rect, old: f32, new: f32) -> Result<()> {
         let place = |view| layout::target(view, f.model.battery.is_some());
         let (from, to) = (place(f.from), place(f.view));
         if f.leaving < 1.0 {
-            self.shift(pill.y - from.y - gone);
+            self.shift(pill.y - from.y + old);
             self.view(f, f.from, from)?;
             if layout::cover(f.view).is_none() {
                 self.artwork(f)?;
             }
-            self.shift(pill.y - to.y + from.h - gone);
+            self.shift(pill.y - to.y + new);
         } else {
             self.shift(pill.y - to.y);
         }

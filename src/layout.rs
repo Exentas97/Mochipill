@@ -53,6 +53,34 @@ pub fn rolls(from: View, to: View) -> bool {
     from == View::Connected || (to != View::Connected && is_small(from) && is_small(to))
 }
 
+// clock is home: away from it rolls up, back towards it rolls down
+fn distance_from_home(view: View) -> u8 {
+    match view {
+        View::Clock => 0,
+        View::Media => 1,
+        View::Volume => 2,
+        View::Power => 3,
+        View::Update => 4,
+        View::Connected | View::Dashboard | View::Player => 5,
+    }
+}
+
+pub fn rolls_up(from: View, to: View) -> bool {
+    // the splash always leaves upwards
+    from == View::Connected || distance_from_home(to) > distance_from_home(from)
+}
+
+// vertical offsets of the old and the new view, t from 0 to 1
+pub fn roll(from: View, to: View, t: f32) -> (f32, f32) {
+    if rolls_up(from, to) {
+        let h = size(from, false).1;
+        (-h * t, h * (1.0 - t))
+    } else {
+        let h = size(to, false).1;
+        (h * t, -h * (1.0 - t))
+    }
+}
+
 pub fn top(view: View) -> f32 {
     match view {
         // room to see the water fall
@@ -242,6 +270,24 @@ mod tests {
         assert!(rolls(View::Connected, View::Player));
         assert!(!rolls(View::Media, View::Player));
         assert!(!rolls(View::Clock, View::Connected));
+    }
+
+    #[test]
+    fn going_back_reverses_the_roll() {
+        let small = ALL
+            .into_iter()
+            .filter(|v| is_small(*v) && *v != View::Connected);
+        for from in small.clone() {
+            for to in small.clone().filter(|to| *to != from) {
+                assert_ne!(rolls_up(from, to), rolls_up(to, from), "{from:?} {to:?}");
+            }
+        }
+        assert!(rolls_up(View::Clock, View::Media));
+        assert!(rolls_up(View::Connected, View::Clock));
+        for (from, to) in [(View::Clock, View::Media), (View::Media, View::Clock)] {
+            assert_eq!(roll(from, to, 0.0).0, 0.0);
+            assert_eq!(roll(from, to, 1.0).1, 0.0);
+        }
     }
 
     #[test]
