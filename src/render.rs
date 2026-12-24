@@ -9,8 +9,9 @@ use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{BOOL, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
-    D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
+    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
+    D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
@@ -23,12 +24,13 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout1,
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_RANGE,
-    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
+    IDWriteTextLayout1, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -400,10 +402,52 @@ impl Renderer {
         } else {
             ("On battery", WHITE)
         };
-        let inner = inset(p, 18.0);
-        self.text(label, inner, 13.5, BOLD, LEFT, WHITE, f.opacity)?;
+        const GAP: f32 = 9.0;
+        const SIZE: f32 = 13.5;
         let percent = format!("{}%", battery.percent);
-        self.text(&percent, inner, 13.5, BOLD, RIGHT, tint, f.opacity)
+        let label_width = self.text_width(label, SIZE)?;
+        let width = label_width + GAP + self.text_width(&percent, SIZE)?;
+        let line = Rect::new(p.center_x() - width / 2.0, p.y, width + 1.0, p.h);
+        self.text(label, line, SIZE, BOLD, LEFT, WHITE, f.opacity)?;
+        let after = Rect::new(line.x + label_width + GAP, p.y, width, p.h);
+        self.text(&percent, after, SIZE, BOLD, LEFT, tint, f.opacity)?;
+
+        // The light runs out to the current charge as the notice fades in.
+        let charge = f32::from(battery.percent) / 100.0 * f.opacity;
+        self.edge_light(layout::pill(f.width, f.height), charge, tint, f.opacity)
+    }
+
+    /// A line of light along the lower edge, over a faint full-length track.
+    fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
+        let [r, g, b, _] = tint;
+        let stroke = |width: f32, fraction: f32, color: Color| -> Result<()> {
+            // Kept fully inside the island: anything outside would catch clicks.
+            let points: Vec<_> = layout::lower_edge(pill, width / 2.0, fraction)
+                .into_iter()
+                .map(|(x, y)| point(x, y))
+                .collect();
+            unsafe {
+                let path = self.factory.CreatePathGeometry()?;
+                let sink = path.Open()?;
+                sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.AddLines(&points[1..]);
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                sink.Close()?;
+                self.d2d_target.DrawGeometry(
+                    &path,
+                    &self.brush(color, opacity)?,
+                    width,
+                    &self.round,
+                );
+            }
+            Ok(())
+        };
+        stroke(1.8, 1.0, TRACK)?;
+        // Many faint strokes, each a little narrower, read as one smooth glow.
+        for i in 0..14 {
+            stroke(13.0 - i as f32 * 0.75, value, [r, g, b, 0.03])?;
+        }
+        stroke(2.2, value, tint)
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -697,6 +741,36 @@ impl Renderer {
         tint: Color,
         opacity: f32,
     ) -> Result<()> {
+        let line = self.line(font, text, r.w, r.h, size, weight, align)?;
+        unsafe {
+            self.d2d_target.DrawTextLayout(
+                point(r.x, r.y),
+                &line,
+                &self.brush(tint, opacity)?,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            );
+        }
+        Ok(())
+    }
+
+    fn text_width(&self, text: &str, size: f32) -> Result<f32> {
+        let line = self.line(self.text_font, text, 1000.0, 100.0, size, BOLD, LEFT)?;
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        unsafe { line.GetMetrics(&mut metrics)? };
+        Ok(metrics.width)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &self,
+        font: PCWSTR,
+        text: &str,
+        width: f32,
+        height: f32,
+        size: f32,
+        weight: DWRITE_FONT_WEIGHT,
+        align: DWRITE_TEXT_ALIGNMENT,
+    ) -> Result<IDWriteTextLayout> {
         unsafe {
             let format = self.dwrite.CreateTextFormat(
                 font,
@@ -722,7 +796,7 @@ impl Renderer {
             let text = HSTRING::from(text);
             let line = self
                 .dwrite
-                .CreateTextLayout(text.as_wide(), &format, r.w, r.h)?;
+                .CreateTextLayout(text.as_wide(), &format, width, height)?;
             if size >= DISPLAY_SIZE {
                 let whole = DWRITE_TEXT_RANGE {
                     startPosition: 0,
@@ -735,14 +809,8 @@ impl Renderer {
                     whole,
                 )?;
             }
-            self.d2d_target.DrawTextLayout(
-                point(r.x, r.y),
-                &line,
-                &self.brush(tint, opacity)?,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-            );
+            Ok(line)
         }
-        Ok(())
     }
 
     fn fill(&self, r: Rect, radius: f32, tint: Color, opacity: f32) -> Result<()> {

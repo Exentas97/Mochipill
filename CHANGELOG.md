@@ -16,6 +16,7 @@ Notable changes to this project. The format follows
 
 - New look: pure black, with a soft glow in the colour of the album cover, larger
   artwork and controls, and calmer motion.
+- Charging and low battery show the charge as a line of light along the lower edge.
 
 ### Fixed
 

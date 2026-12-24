@@ -36,7 +36,7 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
         View::Clock => (108.0, 34.0),
         View::Media => (230.0, 38.0),
         View::Volume => (250.0, 38.0),
-        View::Power => (232.0, 38.0),
+        View::Power => (196.0, 38.0),
         View::Dashboard => (348.0, 106.0),
         View::Player => (372.0, 184.0),
     }
@@ -75,6 +75,41 @@ pub fn pill(w: f32, h: f32) -> Rect {
 
 pub fn corner_radius(h: f32) -> f32 {
     (h / 2.0).min(38.0)
+}
+
+/// Points along the lower edge of the island, from the left side, around the
+/// bottom and up to the right side. `fraction` says how much of it to cover.
+pub fn lower_edge(pill: Rect, inset: f32, fraction: f32) -> Vec<(f32, f32)> {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    const STEPS: usize = 24;
+    let corner = corner_radius(pill.h);
+    let r = (corner - inset).max(0.0);
+    let (left, right) = (pill.x + corner, pill.x + pill.w - corner);
+    let y = pill.y + pill.h - corner;
+    let arc = |x: f32, from: f32| {
+        (0..=STEPS).map(move |i| {
+            let angle = from - FRAC_PI_2 * i as f32 / STEPS as f32;
+            (x + r * angle.cos(), y + r * angle.sin())
+        })
+    };
+    let points: Vec<_> = arc(left, PI).chain(arc(right, FRAC_PI_2)).collect();
+    let distance = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
+    let total: f32 = points.windows(2).map(|p| distance(p[0], p[1])).sum();
+
+    let mut remaining = total * fraction.clamp(0.0, 1.0);
+    let mut covered = vec![points[0]];
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let step = distance(a, b);
+        if step >= remaining {
+            let t = if step > 0.0 { remaining / step } else { 0.0 };
+            covered.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+            break;
+        }
+        remaining -= step;
+        covered.push(b);
+    }
+    covered
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,6 +209,21 @@ mod tests {
                 assert!(r.y > p.y && r.y + r.h < p.y + p.h, "{view:?}");
             }
         }
+    }
+
+    #[test]
+    fn lower_edge_covers_the_requested_share() {
+        let p = target(View::Power, true);
+        let end = |fraction| *lower_edge(p, 1.0, fraction).last().unwrap();
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1) < 0.1;
+        let y = p.y + p.h - corner_radius(p.h);
+        assert!(near(end(0.0), (p.x + 1.0, y)));
+        assert!(near(end(0.5), (p.center_x(), p.y + p.h - 1.0)));
+        assert!(near(end(1.0), (p.x + p.w - 1.0, y)));
+        assert!(near(end(7.0), end(1.0)));
+        assert!(lower_edge(p, 1.0, 1.0)
+            .iter()
+            .all(|&point| p.contains(point)));
     }
 
     #[test]
