@@ -14,6 +14,8 @@ pub struct Room {
     pub clips: f32,
     // extra height of the home page
     pub home: f32,
+    // width of the bar in games
+    pub game: f32,
 }
 
 pub const USUAL: Room = Room {
@@ -22,6 +24,7 @@ pub const USUAL: Room = Room {
     rows: 8.0,
     clips: 5.0,
     home: 0.0,
+    game: 206.0,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +59,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Connected => (250.0, 60.0),
         View::Note => (room.note, 38.0),
         View::Update => (196.0, 38.0),
+        View::Game => (room.game, 30.0),
         View::Dashboard => (348.0, 106.0 + room.home + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
@@ -107,13 +111,14 @@ fn distance_from_home(view: View) -> u8 {
         View::Power => 4,
         View::Note => 5,
         View::Update => 6,
+        View::Game => 7,
         View::Connected
         | View::Dashboard
         | View::Player
         | View::System
         | View::Calendar
         | View::Tools
-        | View::Clipboard => 7,
+        | View::Clipboard => 8,
     }
 }
 
@@ -299,6 +304,7 @@ pub fn timer_buttons() -> [Rect; 6] {
     ]
 }
 
+pub const GAME_CELL: f32 = 78.0;
 // height of the quote on the home page
 pub const QUOTE: f32 = 42.0;
 // height of the weather on the home page
@@ -381,7 +387,8 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 14] = [
+    const ALL: [View; 15] = [
+        View::Game,
         View::Clock,
         View::Media,
         View::Song,

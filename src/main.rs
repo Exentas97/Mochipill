@@ -51,14 +51,15 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, KillTimer, LoadCursorW,
-    MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
-    SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow, IDC_ARROW,
-    MB_ICONASTERISK, MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE,
-    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT,
-    WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WTS_SESSION_LOCK,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetWindowLongPtrW, KillTimer,
+    LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+    UpdateLayeredWindow, GWL_EXSTYLE, IDC_ARROW, MB_ICONASTERISK, MSG, PM_REMOVE, QS_ALLINPUT,
+    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WM_CAPTURECHANGED,
+    WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP, WTS_SESSION_LOCK,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -465,7 +466,13 @@ impl App {
             self.model.update = Update::Ready;
         }
         let covered = system::fullscreen_app_on(self.place.monitor, self.hwnd);
-        let visible = !covered && !self.quitting;
+        let gaming = covered && self.model.settings.game_bar && apps::is_playing_a_game();
+        if gaming != self.model.gaming {
+            self.model.gaming = gaming;
+            self.let_clicks_through(gaming);
+            self.dirty = true;
+        }
+        let visible = (!covered || gaming) && !self.quitting;
         if visible != self.visible {
             self.visible = visible;
             self.dirty = true;
@@ -473,6 +480,15 @@ impl App {
             if visible {
                 self.show_window(SW_SHOWNOACTIVATE);
             }
+        }
+    }
+
+    fn let_clicks_through(&self, on: bool) {
+        unsafe {
+            let old = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            let through = WS_EX_TRANSPARENT.0 as isize;
+            let new = if on { old | through } else { old & !through };
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, new);
         }
     }
 
@@ -503,7 +519,8 @@ impl App {
             self.slow_checks(now);
         }
 
-        let pointer = self.pointer().filter(|_| self.visible);
+        let reachable = self.visible && !self.model.gaming;
+        let pointer = self.pointer().filter(|_| reachable);
         let over = pointer.is_some_and(|p| self.motion.pill().contains(p));
         self.model.set_pointer(over || self.motion.dragging, now);
         self.model.tick(now);
@@ -513,7 +530,8 @@ impl App {
         self.model.note_width = note.map(|n| self.renderer.note_width(n));
         let view = self.model.view();
         self.motion.aim(view, self.model.room());
-        self.sensors.look(self.motion.is_open() && self.visible);
+        let looking = self.motion.is_open() || self.model.gaming;
+        self.sensors.look(looking && self.visible);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = self.motion.scene_moves()

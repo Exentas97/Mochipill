@@ -113,6 +113,7 @@ fn main() -> Result<()> {
         ("netflix", View::Connected, None),
         ("discord", View::Connected, None),
         ("steam", View::Connected, None),
+        ("game", View::Game, None),
         ("update", View::Update, None),
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),

@@ -592,6 +592,7 @@ impl Renderer {
             View::Connected => self.connected(f, p),
             View::Note => self.note(f, p),
             View::Update => self.update(f, p),
+            View::Game => self.game(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
             View::System => self.system(f, p),
@@ -1350,6 +1351,23 @@ impl Renderer {
         const LONGEST: f32 = 300.0;
         let text = self.text_width(&note.text, 13.5).unwrap_or(0.0);
         (text + NOTE_ICON + NOTE_GAP + 40.0).min(LONGEST).ceil()
+    }
+
+    fn game(&self, f: &Frame, p: Rect) -> Result<()> {
+        let facts = f.model.game_facts();
+        for (i, fact) in facts.iter().enumerate() {
+            let x = p.x + 17.0 + i as f32 * layout::GAME_CELL;
+            let (name, value, _) = describe(f, *fact);
+            let named = *fact != Fact::GpuHeat;
+            if named {
+                let at = Rect::new(x, p.y, 32.0, p.h);
+                self.text(&name, at, 12.5, NORMAL, LEFT, GREY, f.opacity)?;
+            }
+            let x = if named { x + 32.0 } else { x };
+            let at = Rect::new(x, p.y, 42.0, p.h);
+            self.text(&value, at, 12.5, BOLD, LEFT, WHITE, f.opacity)?;
+        }
+        Ok(())
     }
 
     fn note(&self, f: &Frame, p: Rect) -> Result<()> {

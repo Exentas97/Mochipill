@@ -82,6 +82,7 @@ pub struct Settings {
     pub moving_edge: bool,
     pub seasons: bool,
     pub quote: bool,
+    pub game_bar: bool,
     pub greeting: bool,
     pub tell_locks: bool,
     pub tell_busy: bool,
@@ -104,6 +105,7 @@ impl Default for Settings {
             moving_edge: false,
             seasons: true,
             quote: true,
+            game_bar: false,
             greeting: true,
             tell_locks: true,
             tell_busy: true,
@@ -137,6 +139,7 @@ impl Settings {
                 "theme" => read(value, &mut s.theme),
                 "moving edge" => read(value, &mut s.moving_edge),
                 "seasonal looks" => read(value, &mut s.seasons),
+                "game bar" => read(value, &mut s.game_bar),
                 "quote of the day" => read(value, &mut s.quote),
                 "greeting" => read(value, &mut s.greeting),
                 "caps lock notices" => read(value, &mut s.tell_locks),
@@ -166,6 +169,7 @@ impl Settings {
         line("theme", self.theme.key());
         line("moving edge", self.moving_edge.key());
         line("seasonal looks", self.seasons.key());
+        line("game bar", self.game_bar.key());
         line("quote of the day", self.quote.key());
         line("greeting", self.greeting.key());
         line("caps lock notices", self.tell_locks.key());
@@ -217,6 +221,7 @@ mod tests {
             moving_edge: true,
             seasons: false,
             quote: false,
+            game_bar: true,
             greeting: false,
             tell_locks: false,
             tell_busy: false,

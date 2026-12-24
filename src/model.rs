@@ -59,6 +59,7 @@ pub enum View {
     Connected,
     Note,
     Update,
+    Game,
     Dashboard,
     Player,
     System,
@@ -365,6 +366,8 @@ pub struct Model {
     expanded: bool,
     page: Option<View>,
     pub today: Day,
+    // a full screen game is running
+    pub gaming: bool,
     hour: Option<i32>,
     // months away from this one
     pub month: i32,
@@ -545,7 +548,24 @@ impl Model {
             rows: self.system_rows().len() as f32,
             clips: self.clips.len() as f32,
             home: weather + quote,
+            game: self.game_width(),
         }
+    }
+
+    // the heat needs no name, so less room
+    fn game_width(&self) -> f32 {
+        let facts = self.game_facts();
+        let heat = facts.contains(&Fact::GpuHeat);
+        let named = facts.len() - usize::from(heat);
+        let heat = if heat { 48.0 } else { 0.0 };
+        named as f32 * layout::GAME_CELL + heat + 18.0
+    }
+
+    pub fn game_facts(&self) -> Vec<Fact> {
+        let sensors = &self.stats.sensors;
+        let gpu = sensors.gpu.map(|_| Fact::Gpu);
+        let heat = sensors.card.degrees.map(|_| Fact::GpuHeat);
+        [Some(Fact::Cpu), gpu, heat].into_iter().flatten().collect()
     }
 
     pub fn system_rows(&self) -> Vec<Vec<Fact>> {
@@ -803,6 +823,9 @@ impl Model {
     }
 
     pub fn view(&self) -> View {
+        if self.gaming {
+            return View::Game;
+        }
         if self.update != Update::None {
             // stays put under the pointer, so it can be clicked
             return self.notice.map_or(View::Update, |(view, _)| view);
@@ -1368,5 +1391,21 @@ mod tests {
         assert_eq!(m.view(), View::Note);
         m.tick(20.0);
         assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn nothing_covers_the_bar_in_a_game() {
+        let mut m = Model {
+            gaming: true,
+            media: song(true),
+            ..Model::default()
+        };
+        m.set_pointer(true, 0.0);
+        m.tick(5.0);
+        m.greet(9, 5.0);
+        assert_eq!(m.view(), View::Game);
+        assert_eq!(m.game_facts().len(), 1, "only what windows gives");
+        m.gaming = false;
+        assert_ne!(m.view(), View::Game);
     }
 }

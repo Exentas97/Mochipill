@@ -298,7 +298,7 @@ impl Motion {
     }
 
     fn set_stats(&mut self, stats: Stats) {
-        let hidden = self.open == 0.0;
+        let hidden = self.open == 0.0 && self.view != View::Game;
         for (spring, value) in self.stats.iter_mut().zip(stats.shares()) {
             spring.target = value * 100.0;
             if hidden {

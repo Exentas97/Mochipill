@@ -6,8 +6,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
 };
 
 use crate::model::{Open, Service};
@@ -39,6 +39,40 @@ fn service_of(window: HWND) -> Option<Open> {
         return open(Service::Netflix, home);
     }
     open(service_with(&program(window)?, &title)?, true)
+}
+
+// films and slides are full screen too, but nobody wants numbers on them
+pub fn is_playing_a_game() -> bool {
+    let window = unsafe { GetForegroundWindow() };
+    program(window).is_some_and(|program| !shows_films(&program))
+}
+
+fn shows_films(program: &str) -> bool {
+    const OTHERS: [&str; 20] = [
+        "chrome",
+        "msedge",
+        "firefox",
+        "brave",
+        "opera",
+        "vivaldi",
+        "zen",
+        "chromium",
+        "vlc",
+        "mpv",
+        "mpc-hc64",
+        "mpc-be64",
+        "potplayermini64",
+        "microsoft.media.player",
+        "wmplayer",
+        "applicationframehost",
+        "spotify",
+        "powerpnt",
+        "obs64",
+        "explorer",
+    ];
+    let name = program.rsplit('\\').next().unwrap_or_default();
+    let name = name.to_lowercase();
+    OTHERS.contains(&name.trim_end_matches(".exe"))
 }
 
 fn title(window: HWND) -> Option<String> {
@@ -252,5 +286,12 @@ mod tests {
         assert!(belongs(r"C:\Chrome\chrome.exe", "Chrome"));
         assert!(!belongs(spotify, "Chrome"));
         assert!(!belongs(spotify, ""));
+    }
+
+    #[test]
+    fn films_are_not_games() {
+        assert!(shows_films(r"C:\Program Files\VideoLAN\VLC\vlc.exe"));
+        assert!(shows_films(r"C:\Program Files\Google\Chrome\chrome.exe"));
+        assert!(!shows_films(r"D:\Games\Portal 2\portal2.exe"));
     }
 }
