@@ -23,7 +23,7 @@ Notable changes to this project. The format follows
 ### Fixed
 
 - The island no longer freezes half open while the right-click menu is showing.
-- The installer shows its version in the file details.
+- The installer and the app show their version in the file details.
 
 ## [0.1.0] - 2026-12-25
 

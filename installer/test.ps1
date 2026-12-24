@@ -32,6 +32,7 @@ $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pack
 Confirm-That "setup file shows version $version" ((Get-FileVersion $setup) -eq $version)
 Confirm-That 'setup succeeds' ((Invoke-Setup $setup $silent) -eq 0)
 Confirm-That 'files are installed' ((Test-Path "$app\mochipill.exe") -and (Test-Path "$app\mochipill.ico"))
+Confirm-That "installed app shows version $version" ((Get-FileVersion "$app\mochipill.exe") -eq $version)
 Confirm-That 'Start menu shortcut exists' (Test-Path $shortcut)
 Confirm-That 'startup entry points to the app' ((Get-Startup) -eq "`"$app\mochipill.exe`"")
 
