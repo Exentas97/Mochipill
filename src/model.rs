@@ -6,6 +6,7 @@ use crate::water;
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
 const VOLUME_NOTICE: f64 = 1.6;
+const VOLUME_LINGER: f64 = 0.6;
 const VOLUME_STEP: f32 = 0.02;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
@@ -176,9 +177,14 @@ impl Model {
 
     // steps are wheel notches, and can be fractions on a touchpad
     pub fn scroll_volume(&mut self, steps: f32, now: f64) -> Option<Volume> {
-        let old = self.volume?;
+        let level = self.volume?.level + steps * VOLUME_STEP;
+        self.change_volume(level, now)
+    }
+
+    pub fn change_volume(&mut self, level: f32, now: f64) -> Option<Volume> {
+        self.volume?;
         let new = Volume {
-            level: (old.level + steps * VOLUME_STEP).clamp(0.0, 1.0),
+            level: level.clamp(0.0, 1.0),
             muted: false,
         };
         self.volume = Some(new);
@@ -252,7 +258,11 @@ impl Model {
 
     pub fn tick(&mut self, now: f64) {
         let rested = now - self.pointer_changed_at;
-        if self.pointer_inside && rested >= HOVER_IN {
+        // the volume stays under the pointer, so its bar can be dragged
+        let on_volume = self.pointer_inside && !self.expanded && self.volume_changed();
+        if on_volume {
+            self.notice = Some((View::Volume, now + VOLUME_LINGER));
+        } else if self.pointer_inside && rested >= HOVER_IN {
             self.expanded = true;
         } else if !self.pointer_inside && rested >= HOVER_OUT {
             self.expanded = false;
@@ -545,5 +555,21 @@ mod tests {
         m.set_media(song(true));
         m.set_media(None);
         assert!(m.media.is_none() && m.seen_media().is_some());
+    }
+
+    #[test]
+    fn volume_pill_waits_for_the_pointer() {
+        let mut m = Model::default();
+        m.set_volume(volume(0.5), 0.0);
+        m.set_volume(volume(0.6), 1.0);
+        m.set_pointer(true, 1.5);
+        m.tick(9.0);
+        assert_eq!(m.view(), View::Volume);
+        assert_eq!(m.change_volume(0.9, 9.0), volume(0.9));
+        m.set_pointer(false, 10.0);
+        m.tick(10.1);
+        assert_eq!(m.view(), View::Volume);
+        m.tick(11.0);
+        assert_eq!(m.view(), View::Clock);
     }
 }

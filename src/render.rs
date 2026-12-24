@@ -43,7 +43,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{accent, track_time, Art, Media, Model, Service, View};
-use crate::motion::{CLEARED, UPDATE};
+use crate::motion::{CLEARED, UPDATE, VOLUME};
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -104,7 +104,7 @@ pub struct Frame<'a> {
     pub behind: f32,
     pub muted: f32,
     pub installing: f32,
-    pub hover: [f32; 5],
+    pub hover: [f32; 6],
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -700,8 +700,10 @@ impl Renderer {
         let tint = mixed(WHITE, GREY, silence(f));
         let at = Rect::new(p.x + 14.0, p.y, 20.0, p.h);
         self.speaker(f, at, 16.0, tint, f.opacity)?;
-        let bar = Rect::new(p.x + 44.0, p.y + 16.5, 150.0, 5.0);
-        self.meter(bar, f.volume, tint, f.opacity)?;
+        let bar = layout::volume_bar(p);
+        let grow = 1.5 * f.hover[VOLUME];
+        let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
+        self.meter(line, f.volume, tint, f.opacity)?;
         let at = inset(p, 17.0);
         let label = format!("{:.0}", f.volume * 100.0);
         let sound = f.opacity * (1.0 - f.muted);

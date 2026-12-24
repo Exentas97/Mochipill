@@ -8,6 +8,7 @@ const CLOSE: f32 = 0.32;
 // how far open before the first part of the big view arrives
 pub const CLEARED: f32 = 0.1;
 pub const UPDATE: usize = 4;
+pub const VOLUME: usize = 5;
 
 pub struct Motion {
     view: View,
@@ -32,11 +33,12 @@ pub struct Motion {
     behind: Spring,
     muted: Spring,
     installing: Spring,
-    // previous, play, next, seek, update
-    hover: [Spring; 5],
+    // previous, play, next, seek, update, volume
+    hover: [Spring; 6],
     last_big: View,
     swapped: Spring,
     played: f32,
+    pub dragging: bool,
     moving: bool,
 }
 
@@ -66,12 +68,18 @@ impl Motion {
             behind: Spring::gentle(0.0),
             muted: Spring::smooth(0.0),
             installing: Spring::smooth(0.0),
-            hover: [Spring::smooth(0.0); 5],
+            hover: [Spring::smooth(0.0); 6],
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,
+            dragging: false,
             moving: false,
         }
+    }
+
+    // in place, not still rolling in
+    pub fn shows(&self, view: View) -> bool {
+        self.view == view && self.leaving.value > 0.8
     }
 
     pub fn moving(&self) -> bool {
@@ -112,6 +120,10 @@ impl Motion {
             }
             View::Update if model.update == Update::Ready => {
                 self.pill().contains(point).then_some(UPDATE)
+            }
+            View::Volume => {
+                let pill = layout::target(View::Volume, false);
+                (self.dragging || layout::over_volume_bar(pill, point)).then_some(VOLUME)
             }
             _ => None,
         });

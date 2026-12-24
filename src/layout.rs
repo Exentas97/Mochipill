@@ -199,6 +199,20 @@ pub fn progress_bar(pill: Rect) -> Rect {
     Rect::new(pill.x + 22.0, pill.y + 104.0, pill.w - 44.0, 5.0)
 }
 
+pub fn volume_bar(pill: Rect) -> Rect {
+    Rect::new(pill.x + 44.0, pill.y + 16.5, 150.0, 5.0)
+}
+
+pub fn volume_at(pill: Rect, x: f32) -> f32 {
+    let bar = volume_bar(pill);
+    ((x - bar.x) / bar.w).clamp(0.0, 1.0)
+}
+
+pub fn over_volume_bar(pill: Rect, point: (f32, f32)) -> bool {
+    let bar = volume_bar(pill);
+    Rect::new(bar.x - 8.0, pill.y, bar.w + 16.0, pill.h).contains(point)
+}
+
 pub fn hit(pill: Rect, point: (f32, f32)) -> Option<Control> {
     if let Some((control, _)) = buttons(pill).into_iter().find(|(_, r)| r.contains(point)) {
         return Some(control);

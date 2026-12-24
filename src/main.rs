@@ -29,15 +29,17 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     MDT_EFFECTIVE_DPI,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, KillTimer, LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
     TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT,
     SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-    ULW_ALPHA, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP,
+    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -56,6 +58,8 @@ const POINTER_WAIT: u32 = 50;
 enum Event {
     Refresh,
     PointerMoved,
+    Press,
+    Released,
     Click,
     Scroll(f32),
     DisplayChanged,
@@ -71,6 +75,8 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     let event = match msg {
         WM_WAKE => Event::Refresh,
         WM_MOUSEMOVE => Event::PointerMoved,
+        WM_CAPTURECHANGED => Event::Released,
+        WM_LBUTTONDOWN => Event::Press,
         WM_LBUTTONUP => Event::Click,
         WM_MOUSEWHEEL => Event::Scroll(f32::from((wparam.0 >> 16) as i16) / 120.0),
         WM_DISPLAYCHANGE | WM_DPICHANGED => Event::DisplayChanged,
@@ -201,7 +207,10 @@ impl App {
                     self.model.update = Update::Ready;
                 }
             }
+            Event::PointerMoved if self.motion.dragging => self.drag(now),
             Event::PointerMoved => {}
+            Event::Press => self.press(now),
+            Event::Released => self.motion.dragging = false,
             Event::Click => self.click(now),
             Event::Scroll(steps) => self.scroll(steps, now),
             Event::DisplayChanged => {
@@ -222,7 +231,31 @@ impl App {
         }
     }
 
+    fn press(&mut self, now: f64) {
+        let Some(point) = self.pointer() else { return };
+        let pill = layout::target(View::Volume, false);
+        if self.motion.shows(View::Volume) && layout::over_volume_bar(pill, point) {
+            self.motion.dragging = true;
+            unsafe { SetCapture(self.hwnd) };
+            self.drag(now);
+        }
+    }
+
+    fn drag(&mut self, now: f64) {
+        let Some((x, _)) = self.pointer() else { return };
+        let level = layout::volume_at(layout::target(View::Volume, false), x);
+        if let Some(volume) = self.model.change_volume(level, now) {
+            self.audio.set_volume(volume);
+        }
+    }
+
     fn click(&mut self, now: f64) {
+        if std::mem::take(&mut self.motion.dragging) {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            return;
+        }
         let Some(point) = self.pointer() else { return };
         // the glow catches clicks too
         if !self.motion.pill().contains(point) {
@@ -315,8 +348,8 @@ impl App {
         }
 
         let pointer = self.pointer().filter(|_| self.visible);
-        let inside = pointer.is_some_and(|p| self.motion.pill().contains(p));
-        self.model.set_pointer(inside, now);
+        let over = pointer.is_some_and(|p| self.motion.pill().contains(p));
+        self.model.set_pointer(over || self.motion.dragging, now);
         self.model.tick(now);
 
         let view = self.model.view();
