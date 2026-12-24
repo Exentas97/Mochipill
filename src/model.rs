@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::calendar::Day;
 use crate::layout::{self, Rect, Room};
+use crate::power::Power;
 use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::timer::Timer;
@@ -18,6 +19,13 @@ const BUSY_NOTICE: f64 = 4.0;
 const DOWNLOAD_NOTICE: f64 = 6.0;
 const TIMER_NOTICE: f64 = 8.0;
 pub const TIMER_STEPS: [u32; 4] = [1, 5, 10, 30];
+// spots on the tools page, after the ones of the timer
+pub const LOCK: usize = 6;
+pub const SLEEP: usize = 7;
+pub const RESTART: usize = 8;
+pub const CANCEL: usize = 9;
+pub const SURE: usize = 10;
+const NONE: usize = usize::MAX;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -314,6 +322,9 @@ pub struct Model {
     pub timer: Timer,
     // the timer just ended
     pub ring: bool,
+    pub asks_restart: bool,
+    // what the window should do next
+    pub wish: Option<Power>,
     held: bool,
 }
 
@@ -440,6 +451,7 @@ impl Model {
             self.expanded = false;
             self.page = None;
             self.month = 0;
+            self.asks_restart = false;
         }
         if self.timer.ran_out(now) {
             self.ring = true;
@@ -544,7 +556,19 @@ impl Model {
     pub fn spots(&self) -> Vec<(usize, Rect)> {
         let rects = match self.view() {
             View::Calendar => layout::month_arrows().to_vec(),
-            View::Tools => layout::timer_buttons().to_vec(),
+            View::Tools => {
+                let timer = layout::timer_buttons().into_iter().enumerate();
+                let power = layout::power_buttons().into_iter();
+                let power = if self.asks_restart {
+                    power.zip([NONE, SURE, CANCEL])
+                } else {
+                    power.zip([LOCK, SLEEP, RESTART])
+                };
+                let power = power.map(|(rect, spot)| (spot, rect));
+                return timer
+                    .chain(power.filter(|(spot, _)| *spot != NONE))
+                    .collect();
+            }
             _ => Vec::new(),
         };
         rects.into_iter().enumerate().collect()
@@ -564,11 +588,20 @@ impl Model {
             }
             (View::Tools, 4) => self.timer.pause_or_go(now),
             (View::Tools, 5) => self.timer = Timer::default(),
+            (View::Tools, LOCK) => self.wish = Some(Power::Lock),
+            (View::Tools, SLEEP) => self.wish = Some(Power::Sleep),
+            (View::Tools, RESTART) => self.asks_restart = true,
+            (View::Tools, CANCEL) => self.asks_restart = false,
+            (View::Tools, SURE) => {
+                self.asks_restart = false;
+                self.wish = Some(Power::Restart);
+            }
             _ => {}
         }
     }
 
     pub fn turn_to(&mut self, page: View) {
+        self.asks_restart = false;
         self.page = Some(page);
     }
 
@@ -1035,5 +1068,29 @@ mod tests {
         assert!(m.ring);
         assert_eq!(m.note().unwrap().text, "Time is up");
         assert_eq!(m.view(), View::Note);
+    }
+
+    #[test]
+    fn restart_needs_a_second_click_somewhere_else() {
+        let mut m = Model::default();
+        m.expand();
+        m.turn_to(View::Tools);
+        let [_, middle, right] = layout::power_buttons().map(|r| (r.center_x(), r.y + 5.0));
+        let click = |m: &mut Model, at| {
+            if let Some(spot) = m.spot_at(at) {
+                m.press(spot, 0.0);
+            }
+        };
+        click(&mut m, right);
+        assert_eq!(m.wish, None);
+        assert!(m.asks_restart);
+        click(&mut m, middle);
+        assert_eq!(m.wish, Some(Power::Restart));
+
+        m.wish = None;
+        click(&mut m, right);
+        click(&mut m, right);
+        assert_eq!(m.wish, None, "a double click only cancels");
+        assert!(!m.asks_restart);
     }
 }

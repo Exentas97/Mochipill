@@ -8,6 +8,7 @@ pub mod layout;
 pub mod media;
 pub mod model;
 pub mod motion;
+pub mod power;
 pub mod render;
 pub mod sensors;
 pub mod settings;

@@ -55,7 +55,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
-        View::Tools => (348.0, 128.0 + STRIP),
+        View::Tools => (348.0, 176.0 + STRIP),
     }
 }
 
@@ -285,6 +285,13 @@ pub fn timer_buttons() -> [Rect; 6] {
         round(104.0),
         round(60.0),
     ]
+}
+
+// lock, sleep and restart
+pub fn power_buttons() -> [Rect; 3] {
+    let p = content(View::Tools);
+    let w = (p.w - 48.0 - 2.0 * 8.0) / 3.0;
+    [0.0, 1.0, 2.0].map(|i| Rect::new(p.x + 24.0 + i * (w + 8.0), p.y + 124.0, w, 34.0))
 }
 
 // row 0 has the names of the days

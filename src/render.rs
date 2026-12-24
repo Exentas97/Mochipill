@@ -49,6 +49,7 @@ use crate::model::{
     accent, minutes_text, speed_text, track_time, Art, Battery, Fact, Media, Model, Note, Service,
     Sign, View, SHARES, TIMER_STEPS,
 };
+use crate::model::{CANCEL, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::system;
@@ -84,6 +85,9 @@ mod icon {
     pub const OPEN: &str = "\u{E8A7}";
     pub const HOME: &str = "\u{E80F}";
     pub const SYSTEM: &str = "\u{E9D9}";
+    pub const LOCK: &str = "\u{E72E}";
+    pub const SLEEP: &str = "\u{E708}";
+    pub const POWER: &str = "\u{E7E8}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
     pub const RESET: &str = "\u{E72C}";
@@ -136,6 +140,8 @@ pub struct Frame<'a> {
     pub timer: f32,
     pub timer_set: f32,
     pub ticking: f32,
+    // before a restart
+    pub asking: f32,
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -1353,8 +1359,45 @@ impl Renderer {
                     f.opacity * t,
                 )?;
             }
-            Ok(())
+            self.power_row(f)
         })
+    }
+
+    // the question takes the place of the buttons
+    fn power_row(&self, f: &Frame) -> Result<()> {
+        let t = arrive(f.open, 0.45, 0.95);
+        let places = layout::power_buttons().map(|mut r| {
+            r.y += 8.0 * (1.0 - t);
+            r
+        });
+        let o = f.opacity * t * (1.0 - ease(f.asking / 0.5));
+        if o > 0.0 {
+            for (r, (spot, glyph, label)) in places.into_iter().zip([
+                (LOCK, icon::LOCK, "Lock"),
+                (SLEEP, icon::SLEEP, "Sleep"),
+                (RESTART, icon::POWER, "Restart"),
+            ]) {
+                const GAP: f32 = 7.0;
+                const SIZE: f32 = 13.0;
+                self.button("", r, f.hover[PAGE + spot], o)?;
+                let words = self.text_width(label, SIZE)?;
+                let left = r.center_x() - (SIZE + GAP + words) / 2.0;
+                self.icon(glyph, Rect::new(left, r.y, SIZE, r.h), SIZE, WHITE, o)?;
+                let at = Rect::new(left + SIZE + GAP, r.y, words + 2.0, r.h);
+                self.text(label, at, SIZE, BOLD, LEFT, WHITE, o)?;
+            }
+        }
+        let o = f.opacity * t * ease((f.asking - 0.5) / 0.5);
+        if o > 0.0 {
+            let [question, sure, cancel] = places;
+            self.text("Restart now?", question, 13.0, BOLD, LEFT, WHITE, o)?;
+            let [r, g, b, _] = RED;
+            let light = 0.55 + 0.25 * f.hover[PAGE + SURE];
+            self.fill(sure, sure.h / 2.0, [r, g, b, light], o)?;
+            self.text("Restart", sure, 13.0, BOLD, CENTER, WHITE, o)?;
+            self.button("Cancel", cancel, f.hover[PAGE + CANCEL], o)?;
+        }
+        Ok(())
     }
 
     fn button(&self, label: &str, r: Rect, hover: f32, opacity: f32) -> Result<()> {

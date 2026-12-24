@@ -14,6 +14,7 @@ use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
 use island::motion::Motion;
+use island::power;
 use island::render::Renderer;
 use island::sensors::Sensors;
 use island::settings::Settings;
@@ -295,6 +296,9 @@ impl App {
         }
         if let Some(spot) = self.model.spot_at(point) {
             self.model.press(spot, now);
+            if let Some(wish) = self.model.wish.take() {
+                std::thread::spawn(move || power::run(wish));
+            }
             return;
         }
         if self.model.view() == View::Update {

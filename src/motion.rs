@@ -56,6 +56,7 @@ pub struct Motion {
     month: Spring,
     timer_set: Spring,
     ticking: Spring,
+    asking: Spring,
     // what the timer bar still has to catch up with
     timer_behind: Spring,
     timer: f32,
@@ -103,6 +104,7 @@ impl Motion {
             month: Spring::fluid(0.0),
             timer_set: Spring::smooth(0.0),
             ticking: Spring::smooth(0.0),
+            asking: Spring::smooth(0.0),
             timer_behind: Spring::gentle(0.0),
             timer: 0.0,
             last_big: view,
@@ -200,6 +202,7 @@ impl Motion {
         let on = |yes| if yes { 1.0 } else { 0.0 };
         self.timer_set.target = on(model.timer.is_set());
         self.ticking.target = on(model.timer.is_running());
+        self.asking.target = on(model.asks_restart);
         let share = model.timer.share(now) * 100.0;
         let jump = self.timer - share;
         self.timer = share;
@@ -326,6 +329,7 @@ impl Motion {
             &mut self.month,
             &mut self.timer_set,
             &mut self.ticking,
+            &mut self.asking,
             &mut self.timer_behind,
         ]
         .into_iter()
@@ -385,6 +389,7 @@ impl Motion {
             timer: ((self.timer + self.timer_behind.value) / 100.0).clamp(0.0, 1.0),
             timer_set: self.timer_set.value,
             ticking: self.ticking.value,
+            asking: self.asking.value,
             last_big: self.last_big,
             swapped: self.swapped.value,
             title_scroll: self.title_scroll.value,
