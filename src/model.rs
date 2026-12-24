@@ -9,6 +9,10 @@ use crate::water;
 // seconds
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
+const BUSY: f32 = 0.9;
+const CALM: f32 = 0.7;
+const BUSY_FOR: f64 = 10.0;
+const BUSY_NOTICE: f64 = 4.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -226,6 +230,7 @@ pub enum Update {
 pub enum Sign {
     Locked,
     Unlocked,
+    Busy,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,6 +252,31 @@ pub struct Locks {
     pub num: bool,
 }
 
+// how long something has been running hot
+#[derive(Clone, Copy, Debug, Default)]
+struct Busy {
+    since: Option<f64>,
+    told: bool,
+}
+
+impl Busy {
+    // true once, after a while of it
+    fn check(&mut self, share: f32, now: f64) -> bool {
+        if share < CALM {
+            *self = Self::default();
+        } else if share < BUSY {
+            self.since = None;
+        } else {
+            let since = *self.since.get_or_insert(now);
+            if !self.told && now - since >= BUSY_FOR {
+                self.told = true;
+                return true;
+            }
+        }
+        false
+    }
+}
+
 #[derive(Default)]
 pub struct Model {
     pub media: Option<Media>,
@@ -260,6 +290,7 @@ pub struct Model {
     note: Option<Note>,
     pub note_width: Option<f32>,
     locks: Option<Locks>,
+    busy: [Busy; 2],
     connected: Option<(Service, f64)>,
     closed: Option<[Option<f64>; 2]>,
     pointer_inside: bool,
@@ -433,6 +464,18 @@ impl Model {
 
     pub fn note(&self) -> Option<&Note> {
         self.note.as_ref()
+    }
+
+    pub fn set_stats(&mut self, stats: Stats, now: f64) {
+        self.stats = stats;
+        let shares = [("CPU", stats.cpu), ("RAM", stats.memory)];
+        for (busy, (name, share)) in self.busy.iter_mut().zip(shares) {
+            if busy.check(share, now) && self.settings.tell_busy {
+                let text = format!("{name} at {:.0}%", share * 100.0);
+                self.note = Some(Note::new(Sign::Busy, text));
+                self.notice = Some((View::Note, now + BUSY_NOTICE));
+            }
+        }
     }
 
     pub fn set_locks(&mut self, locks: Locks, now: f64) {
@@ -877,5 +920,30 @@ mod tests {
         assert_eq!(minutes_text(45), "45 min");
         assert_eq!(minutes_text(120), "2 h");
         assert_eq!(minutes_text(200), "3 h 20 min");
+    }
+
+    #[test]
+    fn warns_once_when_the_computer_stays_busy() {
+        let stats = |cpu| Stats {
+            cpu,
+            ..Default::default()
+        };
+        let mut m = Model::default();
+        for second in 0..10 {
+            m.set_stats(stats(0.95), second.into());
+            assert_eq!(m.view(), View::Clock, "could be over in a moment");
+        }
+        m.set_stats(stats(0.95), 10.0);
+        assert_eq!(m.view(), View::Note);
+        assert_eq!(m.note().unwrap().text, "CPU at 95%");
+        m.tick(20.0);
+        for second in 20..60 {
+            m.set_stats(stats([0.8, 0.95][second as usize % 2]), second.into());
+            assert_eq!(m.view(), View::Clock, "already said");
+        }
+        m.set_stats(stats(0.1), 60.0);
+        m.set_stats(stats(1.0), 61.0);
+        m.set_stats(stats(1.0), 71.0);
+        assert_eq!(m.view(), View::Note, "busy again");
     }
 }

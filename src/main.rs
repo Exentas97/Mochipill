@@ -362,12 +362,13 @@ impl App {
             self.dirty = true;
         }
         self.model.set_services(&apps::open_services(), now);
-        self.model.stats = Stats {
+        let stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
             sensors: self.model.stats.sensors,
             charge: battery.map_or(0.0, |b| f32::from(b.percent) / 100.0),
         };
+        self.model.set_stats(stats, now);
         // the installer should have closed us by now
         if self.model.update == Update::Installing && now - self.install_started > INSTALL_TIMEOUT {
             self.model.update = Update::Ready;

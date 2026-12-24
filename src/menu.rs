@@ -39,6 +39,9 @@ impl Menu {
         menu.switch(notices, "Caps Lock and Num Lock", settings, |s| {
             &mut s.tell_locks
         })?;
+        menu.switch(notices, "High CPU or RAM use", settings, |s| {
+            &mut s.tell_busy
+        })?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)

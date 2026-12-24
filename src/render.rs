@@ -58,6 +58,7 @@ type Color = [f32; 4];
 
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
+const ORANGE: Color = [1.0, 0.62, 0.26, 1.0];
 const GREY: Color = [1.0, 1.0, 1.0, 0.60];
 const TRACK: Color = [1.0, 1.0, 1.0, 0.18];
 const EDGE: Color = [1.0, 1.0, 1.0, 0.12];
@@ -1115,7 +1116,13 @@ impl Renderer {
         // stays in the middle while the pill still changes its width
         let left = p.x + 20.0;
         let at = Rect::new(left, p.y, NOTE_ICON, p.h);
-        self.icon(glyph(note.sign), at, NOTE_ICON, WHITE, f.opacity)?;
+        self.icon(
+            glyph(note.sign),
+            at,
+            NOTE_ICON,
+            sign_tint(note.sign),
+            f.opacity,
+        )?;
         let x = left + NOTE_ICON + NOTE_GAP;
         let at = Rect::new(x, p.y, p.x + p.w - 18.0 - x, p.h);
         self.text(&note.text, at, 13.5, BOLD, LEFT, WHITE, f.opacity)
@@ -2038,6 +2045,14 @@ fn glyph(sign: Sign) -> &'static str {
     match sign {
         Sign::Locked => icon::LOCKED,
         Sign::Unlocked => icon::UNLOCKED,
+        Sign::Busy => icon::SYSTEM,
+    }
+}
+
+fn sign_tint(sign: Sign) -> Color {
+    match sign {
+        Sign::Busy => ORANGE,
+        _ => WHITE,
     }
 }
 

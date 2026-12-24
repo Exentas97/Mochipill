@@ -18,7 +18,8 @@ Notable changes to this project. The format follows
 - Tabs in the open island, and a system page with CPU, RAM, GPU use and
   temperature, free disk space, internet speed and battery time left.
 - A notice when the battery is fully charged.
-- A short notice when Caps Lock or Num Lock changes.
+- Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
+  full. Each can be turned off in the right-click menu.
 - Month calendar in the open island.
 - Clock settings in the right-click menu: 12 or 24 hours, seconds, and
   five clock styles.
