@@ -18,6 +18,7 @@ small `.exe` that draws itself with native Windows APIs.
 | <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
 | <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
 | <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify and YouTube** pour into the island when you open them |
+| <img src="docs/update.png" width="300" alt="Pink pill that says Update available"> | **Updates** itself when you click |
 | <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
 
 It also hides itself while a full-screen app is in front, and clicks beside the
@@ -39,7 +40,7 @@ first time.
 
 - **Hover** or **click** to expand.
 - **Click** the buttons to control playback, or the progress bar to seek.
-- **Right-click** to quit.
+- **Right-click** to quit, or to put off an update.
 
 ## Build
 
@@ -76,6 +77,7 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
 | `src/apps.rs` | Notices when Spotify or YouTube opens |
+| `src/update.rs` | Finds and installs new versions |
 | `src/system.rs` | Clock, battery, CPU, RAM |
 | `installer/` | Installer script, its build and its test |
 
@@ -84,6 +86,8 @@ Run the tests with `cargo test`. After a visual change, update the pictures with
 
 ## Known limits
 
+- The portable version cannot replace itself. Its update pill opens the download
+  page instead.
 - Shows on the primary monitor only.
 - The normal Windows volume popup still appears as well.
 - YouTube is recognised by the title of the browser window, so only when its tab

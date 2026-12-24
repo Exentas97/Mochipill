@@ -41,6 +41,17 @@ Confirm-That 'the installed app keeps running' (-not $first.HasExited)
 Confirm-That 'updating a running app succeeds' ((Invoke-Setup $setup $silent) -eq 0)
 Confirm-That 'the update closed the running app' $first.WaitForExit(1000)
 
+Confirm-That 'a silent install does not start the app' (-not (Get-Process mochipill -ErrorAction SilentlyContinue))
+$old = Start-Process "$app\mochipill.exe" -PassThru
+Start-Sleep 3
+Confirm-That 'self-update succeeds' ((Invoke-Setup $setup ($silent + '/RELAUNCH=1')) -eq 0)
+Confirm-That 'self-update closed the old copy' $old.WaitForExit(1000)
+Start-Sleep 3
+$new = Get-Process mochipill -ErrorAction SilentlyContinue
+Confirm-That 'self-update opened the new copy' (@($new).Count -eq 1 -and $new.Path -eq "$app\mochipill.exe")
+Stop-Process $new
+$new.WaitForExit(5000) | Out-Null
+
 $second = Start-Process "$app\mochipill.exe" -PassThru
 Start-Sleep 3
 Confirm-That 'uninstall succeeds' ((Invoke-Setup "$app\unins000.exe" $silent) -eq 0)

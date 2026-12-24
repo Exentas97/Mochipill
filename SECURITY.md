@@ -8,8 +8,8 @@ Fixes are made for the latest release only.
 ## What the app can access
 
 - It reads the current media session, volume, battery, CPU and memory use from Windows.
-- It makes no network requests and collects no data.
+- It collects no data. The only network use is asking GitHub for a newer release
+  and downloading it. The file must match the checksum published with it.
 - It writes one registry value, under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and only when you turn on
-  *Start with Windows*, in the app or in the installer. Turning it off or
-  uninstalling removes the value.
+  startup in the installer. Uninstalling removes the value.

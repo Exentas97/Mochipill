@@ -52,11 +52,17 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\mochipill.exe"; Description: "{cm:LaunchProgram,Mochipill}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\mochipill.exe"; Flags: nowait skipifnotsilent; Check: WasUpdate
 
 [Code]
 const
   WM_CLOSE = $0010;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+function WasUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
 
 function CloseRunningApp(): Boolean;
 var

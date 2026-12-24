@@ -20,6 +20,7 @@ pub enum View {
     Volume,
     Power,
     Connected,
+    Update,
     Dashboard,
     Player,
 }
@@ -115,12 +116,21 @@ impl Service {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Update {
+    #[default]
+    None,
+    Ready,
+    Installing,
+}
+
 #[derive(Default)]
 pub struct Model {
     pub media: Option<Media>,
     pub volume: Option<Volume>,
     pub battery: Option<Battery>,
     pub stats: Stats,
+    pub update: Update,
     notice: Option<(View, f64)>,
     connected: Option<(Service, f64)>,
     closed: Option<[Option<f64>; 2]>,
@@ -221,6 +231,10 @@ impl Model {
     }
 
     pub fn view(&self) -> View {
+        if self.update != Update::None {
+            // stays put under the pointer, so it can be clicked
+            return self.notice.map_or(View::Update, |(view, _)| view);
+        }
         match (self.expanded, &self.notice) {
             (true, _) if self.media.is_some() => View::Player,
             (true, _) => View::Dashboard,
@@ -353,6 +367,26 @@ mod tests {
         m.tick(9020.0);
         m.set_services(&[Spotify, YouTube], 9100.0);
         assert_eq!(m.view(), View::Connected, "back after a while");
+    }
+
+    #[test]
+    fn update_stays_until_dealt_with() {
+        let mut m = Model {
+            update: Update::Ready,
+            media: song(true),
+            ..Model::default()
+        };
+        assert_eq!(m.view(), View::Update);
+        m.set_pointer(true, 1.0);
+        m.tick(2.0);
+        assert_eq!(m.view(), View::Update, "does not open under the pointer");
+        m.set_volume(volume(0.5), 3.0);
+        m.set_volume(volume(0.6), 4.0);
+        assert_eq!(m.view(), View::Volume);
+        m.tick(4000.0);
+        assert_eq!(m.view(), View::Update, "still there");
+        m.update = Update::None;
+        assert_eq!(m.view(), View::Player);
     }
 
     #[test]

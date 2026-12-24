@@ -67,6 +67,7 @@ fn main() -> Result<()> {
         ("low-battery", View::Power, Some(low)),
         ("spotify", View::Connected, None),
         ("youtube", View::Connected, None),
+        ("update", View::Update, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
     ] {

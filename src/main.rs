@@ -8,9 +8,10 @@ use island::apps;
 use island::audio::{self, AudioState};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
-use island::model::{Model, Stats, View};
+use island::model::{Model, Stats, Update, View};
 use island::render::{Frame, Renderer};
 use island::system::{self, CpuMeter};
+use island::update::Updater;
 
 use windows::core::{w, Result};
 use windows::Win32::Foundation::{
@@ -40,7 +41,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
+const INSTALL_TIMEOUT: f64 = 60.0;
+
 const MENU_QUIT: usize = 1;
+const MENU_LATER: usize = 2;
 const MENU_TIMER: usize = 1;
 const MENU_WAIT: u32 = 10;
 
@@ -125,6 +129,9 @@ struct App {
     media: MediaWatcher,
     audio: Arc<AudioState>,
     cpu: CpuMeter,
+    updater: Updater,
+    update_seen: Option<[u32; 3]>,
+    install_started: f64,
     top: Spring,
     width: Spring,
     height: Spring,
@@ -161,6 +168,9 @@ impl App {
             media: MediaWatcher::start(wake),
             audio: audio::watch(wake),
             cpu: CpuMeter::default(),
+            updater: Updater::start(wake),
+            update_seen: None,
+            install_started: 0.0,
             top: Spring::fluid(layout::top(View::Clock)),
             width: Spring::fluid(w),
             height: Spring::fluid(h),
@@ -202,6 +212,11 @@ impl App {
             Event::Refresh => {
                 self.model.media = self.media.current();
                 self.model.set_volume(self.audio.volume(), now);
+                let version = self.updater.version();
+                if version != self.update_seen && self.model.update != Update::Installing {
+                    self.update_seen = version;
+                    self.model.update = Update::Ready;
+                }
             }
             Event::PointerMoved => {}
             Event::Click => self.click(now),
@@ -217,6 +232,17 @@ impl App {
         let Some(point) = self.pointer() else { return };
         // the glow catches clicks too
         if !self.pill().contains(point) {
+            return;
+        }
+        if self.model.view() == View::Update {
+            if self.model.update == Update::Ready {
+                self.install_started = now;
+                self.model.update = if self.updater.install() {
+                    Update::Installing
+                } else {
+                    Update::None
+                };
+            }
             return;
         }
         if self.model.view() != View::Player {
@@ -263,6 +289,10 @@ impl App {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
         };
+        // the installer should have closed us by now
+        if self.model.update == Update::Installing && now - self.install_started > INSTALL_TIMEOUT {
+            self.model.update = Update::Ready;
+        }
         let visible = !system::fullscreen_app_on(self.place.monitor, self.hwnd);
         if visible != self.visible {
             self.visible = visible;
@@ -301,7 +331,8 @@ impl App {
         let (w, h) = layout::size(view, self.model.battery.is_some());
         (self.width.target, self.height.target) = (w, h);
         self.top.target = layout::top(view);
-        let mut moving = view == View::Connected || !self.cover.settled() || !self.bars.settled();
+        let busy = view == View::Connected || self.model.update == Update::Installing;
+        let mut moving = busy || !self.cover.settled() || !self.bars.settled();
         self.cover.step(dt);
         self.bars.step(dt);
         let springs = [
@@ -404,19 +435,21 @@ fn frame() -> Result<Option<u32>> {
     })
 }
 
+fn with_app<T>(run: impl FnOnce(&mut App) -> T) -> Option<T> {
+    APP.with(|app| Some(run(app.try_borrow_mut().ok()?.as_mut()?)))
+}
+
 fn hold_open(held: bool) {
-    APP.with(|app| {
-        if let Ok(mut app) = app.try_borrow_mut() {
-            if let Some(app) = app.as_mut() {
-                app.model.hold(held);
-            }
-        }
-    });
+    with_app(|app| app.model.hold(held));
 }
 
 fn show_menu(hwnd: HWND) {
+    let update = with_app(|app| app.model.update == Update::Ready).unwrap_or(false);
     let chosen = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
+        if update {
+            let _ = AppendMenuW(menu, MF_STRING, MENU_LATER, w!("Update later"));
+        }
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
@@ -431,8 +464,15 @@ fn show_menu(hwnd: HWND) {
         let _ = DestroyMenu(menu);
         chosen.0 as usize
     };
-    if chosen == MENU_QUIT {
-        unsafe { PostQuitMessage(0) };
+    match chosen {
+        MENU_LATER => {
+            with_app(|app| {
+                app.model.update = Update::None;
+                app.dirty = true;
+            });
+        }
+        MENU_QUIT => unsafe { PostQuitMessage(0) },
+        _ => {}
     }
 }
 

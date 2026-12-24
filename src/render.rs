@@ -15,8 +15,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINE_JOIN_ROUND,
-    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
@@ -43,7 +43,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::ease;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Media, Model, Service, View};
+use crate::model::{accent, track_time, Art, Media, Model, Service, Update, View};
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -66,6 +66,7 @@ mod icon {
     pub const VOLUME: &str = "\u{E767}";
     pub const MUTE: &str = "\u{E74F}";
     pub const MUSIC: &str = "\u{E8D6}";
+    pub const DOWNLOAD: &str = "\u{E896}";
 }
 
 const DISPLAY_SIZE: f32 = 18.0;
@@ -345,6 +346,7 @@ impl Renderer {
             View::Volume => self.volume(f, p),
             View::Power => self.power(f, p),
             View::Connected => self.connected(f, p),
+            View::Update => self.update(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
         }
@@ -728,6 +730,58 @@ impl Renderer {
                 },
             )
         }
+    }
+
+    fn update(&self, f: &Frame, p: Rect) -> Result<()> {
+        const ICON: f32 = 15.0;
+        const GAP: f32 = 8.0;
+        let installing = f.model.update == Update::Installing;
+        let hover = f.pointer.is_some_and(|point| p.contains(point));
+        let lift = if hover && !installing { 0.14 } else { 0.0 };
+        // the bright side drifts across while installing
+        let drift = if installing {
+            (f.now as f32 * 2.4).sin() * 0.5 + 0.5
+        } else {
+            0.0
+        };
+        let stop = |position: f32, [r, g, b]: [f32; 3]| D2D1_GRADIENT_STOP {
+            position,
+            color: color([r + lift, g + lift, b + lift, 1.0], f.opacity),
+        };
+        let start = p.x + p.w * drift * 0.6;
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[
+                    stop(0.0, [1.0, 0.30, 0.62]),
+                    stop(0.42, [0.62, 0.11, 0.38]),
+                    stop(1.0, [0.09, 0.03, 0.08]),
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let brush = self.d2d_target.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: point(start, p.y),
+                    endPoint: point(start + p.w, p.y + p.h),
+                },
+                None,
+                &stops,
+            )?;
+            self.d2d_target
+                .FillRoundedRectangle(&rounded(p, layout::corner_radius(p.h)), &brush);
+        }
+
+        let label = if installing {
+            "Updating\u{2026}"
+        } else {
+            "Update available"
+        };
+        let width = ICON + GAP + self.text_width(label, 13.5)?;
+        let left = p.center_x() - width / 2.0;
+        let at = Rect::new(left, p.y, ICON, p.h);
+        self.icon(icon::DOWNLOAD, at, ICON, WHITE, f.opacity)?;
+        let at = Rect::new(left + ICON + GAP, p.y, width, p.h);
+        self.text(label, at, 13.5, BOLD, LEFT, WHITE, f.opacity)
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {

@@ -33,8 +33,8 @@ For anything security related, follow [SECURITY.md](SECURITY.md) instead.
   use next to no CPU while nothing is happening.
 - **Keep logic testable.** `anim`, `layout` and `model` contain no Windows calls.
   Put decisions there, with a test, and keep the other modules thin.
-- **Respect the user.** No telemetry, no network access, and no system changes
-  that were not asked for.
+- **Respect the user.** No telemetry, and no system changes that were not asked
+  for. The update check is the only thing that uses the network.
 
 ## Releasing (maintainers)
 

@@ -13,6 +13,8 @@ Notable changes to this project. The format follows
 - App icon.
 - Opening Spotify or YouTube pours water into the island, green or red, which
   splashes to both sides, fills it and glows around the logo.
+- Updates itself. New versions are downloaded in the background and wait behind a
+  pink *Update available* pill until you click it.
 
 ### Changed
 
