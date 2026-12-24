@@ -188,7 +188,7 @@ impl App {
         let now = system::now();
         match event {
             Event::Refresh => {
-                self.model.media = self.media.current();
+                self.model.set_media(self.media.current());
                 self.model.set_volume(self.audio.volume(), now);
                 let version = self.updater.version();
                 if version != self.update_seen && self.model.update != Update::Installing {
@@ -308,7 +308,7 @@ impl App {
 
         let view = self.model.view();
         self.motion.aim(view, self.model.battery.is_some());
-        self.motion.follow(&self.model, now);
+        self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
         let moving = busy || self.motion.moving();

@@ -42,8 +42,8 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Media, Model, Service, Update, View};
-use crate::motion::CLEARED;
+use crate::model::{accent, track_time, Art, Media, Model, Service, View};
+use crate::motion::{CLEARED, UPDATE};
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -102,11 +102,24 @@ pub struct Frame<'a> {
     // cpu and memory
     pub stats: [f32; 2],
     pub behind: f32,
+    pub muted: f32,
+    pub installing: f32,
+    pub hover: [f32; 5],
+    // the big view that just made way for another
+    pub last_big: View,
+    pub swapped: f32,
     pub now: f64,
     pub level: f32,
     pub time: &'a str,
     pub date: &'a str,
     pub pointer: Option<(f32, f32)>,
+}
+
+#[derive(Default)]
+struct Wording {
+    text: String,
+    old: String,
+    since: f64,
 }
 
 struct Splash {
@@ -117,6 +130,7 @@ struct Splash {
 }
 
 const COVER_FADE: f64 = 0.35;
+const WORDING_FADE: f64 = 0.4;
 
 struct Cover {
     id: u64,
@@ -138,6 +152,8 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
+    wording: [Wording; 6],
+    now: f64,
     scale: f32,
 }
 
@@ -249,6 +265,8 @@ impl Renderer {
                 old_cover: None,
                 cover_changed: f64::NEG_INFINITY,
                 splash: None,
+                wording: Default::default(),
+                now: 0.0,
                 scale: dpi as f32 / 96.0,
             })
         }
@@ -271,7 +289,9 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
+        self.now = frame.now;
         self.update_cover(frame);
+        self.update_wording(frame);
         self.update_splash(frame)?;
         let bounds = RECT {
             left: 0,
@@ -361,6 +381,15 @@ impl Renderer {
         let rest = || {
             if f.open > 0.0 && !into_big {
                 self.shift(pill.y - big.y);
+                if f.swapped < 1.0 {
+                    let old = Frame {
+                        big: f.last_big,
+                        open: 1.0,
+                        opacity: 1.0 - ease(f.swapped / 0.5),
+                        ..*f
+                    };
+                    self.view(&old, f.last_big, place(f.last_big))?;
+                }
                 self.view(f, f.big, big)?;
                 let seen = f.volume_seen * f.opacity * arrive(f.open, 0.3, 0.9);
                 if seen > 0.0 && !layout::is_small(f.view) {
@@ -428,11 +457,11 @@ impl Renderer {
         let mut before = Matrix3x2::default();
         unsafe { self.d2d_target.GetTransform(&mut before) };
         let transform = Matrix3x2 {
-            M11: wide,
-            M22: tall,
-            M31: before.M31 + x * (1.0 - wide),
-            M32: before.M32 + y * (1.0 - tall),
-            ..Matrix3x2::identity()
+            M11: before.M11 * wide,
+            M22: before.M22 * tall,
+            M31: before.M31 + before.M11 * x * (1.0 - wide),
+            M32: before.M32 + before.M22 * y * (1.0 - tall),
+            ..before
         };
         unsafe { self.d2d_target.SetTransform(&transform) };
         let drawn = draw();
@@ -490,8 +519,8 @@ impl Renderer {
         let mut before = Matrix3x2::default();
         unsafe { self.d2d_target.GetTransform(&mut before) };
         let transform = Matrix3x2 {
-            M31: before.M31 + x,
-            M32: before.M32 + y,
+            M31: before.M31 + before.M11 * x,
+            M32: before.M32 + before.M22 * y,
             ..before
         };
         unsafe { self.d2d_target.SetTransform(&transform) };
@@ -563,6 +592,40 @@ impl Renderer {
 
     pub fn fading(&self, now: f64) -> bool {
         now - self.cover_changed < COVER_FADE
+            || self.wording.iter().any(|w| now - w.since < WORDING_FADE)
+    }
+
+    fn update_wording(&mut self, f: &Frame) {
+        let media = f.model.seen_media();
+        let words = [
+            f.time.to_owned(),
+            f.date.to_owned(),
+            media.map_or(String::new(), |m| title_of(m).to_owned()),
+            media.map_or(String::new(), |m| m.artist.clone()),
+            media.map_or(String::new(), |m| track_time(m.duration)),
+            f.model
+                .battery
+                .map_or(String::new(), |b| format!("{}%", b.percent)),
+        ];
+        for (wording, text) in self.wording.iter_mut().zip(words) {
+            if wording.text == text {
+                continue;
+            }
+            wording.old = std::mem::replace(&mut wording.text, text);
+            wording.since = if wording.old.is_empty() {
+                f64::NEG_INFINITY
+            } else {
+                f.now
+            };
+        }
+    }
+
+    // the text this one is taking over from
+    fn replaced(&self, text: &str) -> Option<(&str, f32)> {
+        self.wording
+            .iter()
+            .find(|w| w.text == text && self.now - w.since < WORDING_FADE)
+            .map(|w| (w.old.as_str(), ((self.now - w.since) / WORDING_FADE) as f32))
     }
 
     fn fade(&self, now: f64) -> f32 {
@@ -570,7 +633,7 @@ impl Renderer {
     }
 
     fn artwork(&self, f: &Frame) -> Result<()> {
-        let Some(media) = f.model.media.as_ref().filter(|_| f.art_opacity > 0.0) else {
+        let Some(media) = f.model.seen_media().filter(|_| f.art_opacity > 0.0) else {
             return Ok(());
         };
         let radius = 7.0 + (f.cover.w - 24.0) * 8.0 / 42.0;
@@ -588,7 +651,7 @@ impl Renderer {
 
     fn clock(&self, f: &Frame, p: Rect) -> Result<()> {
         let carried = self.carries(f, View::Clock, View::Dashboard)
-            || (self.carries(f, View::Clock, View::Player) && f.model.media.is_some());
+            || (self.carries(f, View::Clock, View::Player) && f.model.seen_media().is_some());
         let time = if carried { "" } else { f.time };
         let Some(battery) = f.model.battery else {
             return self.text(time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
@@ -618,7 +681,7 @@ impl Renderer {
     }
 
     fn media(&self, f: &Frame, p: Rect) -> Result<()> {
-        let Some(media) = &f.model.media else {
+        let Some(media) = f.model.seen_media() else {
             return Ok(());
         };
         if self.carries(f, View::Media, View::Player) {
@@ -634,22 +697,22 @@ impl Renderer {
     }
 
     fn volume(&self, f: &Frame, p: Rect) -> Result<()> {
-        let Some(volume) = f.model.volume else {
-            return Ok(());
-        };
-        let silent = volume.muted || volume.percent() == 0;
-        let glyph = if silent { icon::MUTE } else { icon::VOLUME };
-        let tint = if silent { GREY } else { WHITE };
+        let tint = mixed(WHITE, GREY, silence(f));
         let at = Rect::new(p.x + 14.0, p.y, 20.0, p.h);
-        self.icon(glyph, at, 16.0, tint, f.opacity)?;
+        self.speaker(f, at, 16.0, tint, f.opacity)?;
         let bar = Rect::new(p.x + 44.0, p.y + 16.5, 150.0, 5.0);
         self.meter(bar, f.volume, tint, f.opacity)?;
-        let label = if volume.muted {
-            "Mute".to_owned()
-        } else {
-            format!("{:.0}", f.volume * 100.0)
-        };
-        self.text(&label, inset(p, 17.0), 13.0, BOLD, RIGHT, tint, f.opacity)
+        let at = inset(p, 17.0);
+        let label = format!("{:.0}", f.volume * 100.0);
+        let sound = f.opacity * (1.0 - f.muted);
+        self.text(&label, at, 13.0, BOLD, RIGHT, tint, sound)?;
+        self.text("Mute", at, 13.0, BOLD, RIGHT, tint, f.opacity * f.muted)
+    }
+
+    fn speaker(&self, f: &Frame, r: Rect, size: f32, tint: Color, opacity: f32) -> Result<()> {
+        let silent = silence(f);
+        self.icon(icon::VOLUME, r, size, tint, opacity * (1.0 - silent))?;
+        self.icon(icon::MUTE, r, size, tint, opacity * silent)
     }
 
     fn volume_label(
@@ -661,11 +724,9 @@ impl Renderer {
     ) -> Result<()> {
         const ICON: f32 = 15.0;
         const GAP: f32 = 7.0;
-        let Some(volume) = f.model.volume.filter(|_| opacity > 0.0) else {
+        if opacity == 0.0 {
             return Ok(());
-        };
-        let silent = volume.muted || volume.percent() == 0;
-        let glyph = if silent { icon::MUTE } else { icon::VOLUME };
+        }
         let label = format!("{:.0}%", f.volume * 100.0);
         // room for 100%, so the icon stays still
         let width = self.text_width("100%", 13.0)?;
@@ -675,7 +736,7 @@ impl Renderer {
             r.x
         };
         let at = Rect::new(x, r.y, ICON, r.h);
-        self.icon(glyph, at, ICON, WHITE, opacity)?;
+        self.speaker(f, at, ICON, WHITE, opacity)?;
         let at = Rect::new(x + ICON + GAP, r.y, width + 1.0, r.h);
         self.text(&label, at, 13.0, BOLD, align, WHITE, opacity)
     }
@@ -940,15 +1001,9 @@ impl Renderer {
     fn update(&self, f: &Frame, p: Rect) -> Result<()> {
         const ICON: f32 = 15.0;
         const GAP: f32 = 8.0;
-        let installing = f.model.update == Update::Installing;
-        let hover = f.pointer.is_some_and(|point| p.contains(point));
-        let lift = if hover && !installing { 0.14 } else { 0.0 };
+        let lift = 0.14 * f.hover[UPDATE];
         // the bright side drifts across while installing
-        let drift = if installing {
-            (f.now as f32 * 2.4).sin() * 0.5 + 0.5
-        } else {
-            0.0
-        };
+        let drift = ((f.now as f32 * 2.4).sin() * 0.5 + 0.5) * f.installing;
         let stop = |position: f32, [r, g, b]: [f32; 3]| D2D1_GRADIENT_STOP {
             position,
             color: color([r + lift, g + lift, b + lift, 1.0], f.opacity),
@@ -976,17 +1031,16 @@ impl Renderer {
                 .FillRoundedRectangle(&rounded(p, layout::corner_radius(p.h)), &brush);
         }
 
-        let label = if installing {
-            "Updating\u{2026}"
-        } else {
-            "Update available"
-        };
-        let width = ICON + GAP + self.text_width(label, 13.5)?;
+        let (ready, busy) = ("Update available", "Updating\u{2026}");
+        let (wide, narrow) = (self.text_width(ready, 13.5)?, self.text_width(busy, 13.5)?);
+        let width = ICON + GAP + wide + (narrow - wide) * f.installing;
         let left = p.center_x() - width / 2.0;
         let at = Rect::new(left, p.y, ICON, p.h);
         self.icon(icon::DOWNLOAD, at, ICON, WHITE, f.opacity)?;
-        let at = Rect::new(left + ICON + GAP, p.y, width, p.h);
-        self.text(label, at, 13.5, BOLD, LEFT, WHITE, f.opacity)
+        let at = Rect::new(left + ICON + GAP, p.y, p.w, p.h);
+        let o = f.opacity * (1.0 - f.installing);
+        self.text(ready, at, 13.5, BOLD, LEFT, WHITE, o)?;
+        self.text(busy, at, 13.5, BOLD, LEFT, WHITE, f.opacity * f.installing)
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -1042,7 +1096,7 @@ impl Renderer {
 
     fn player(&self, f: &Frame, p: Rect) -> Result<()> {
         const TIME: f32 = 13.0;
-        let Some(media) = &f.model.media else {
+        let Some(media) = f.model.seen_media() else {
             return Ok(());
         };
         // the time takes the place of the sound bars while paused
@@ -1096,11 +1150,7 @@ impl Renderer {
         let t = part(SECOND);
         if media.duration > 0.0 {
             let bar = layout::progress_bar(p);
-            let seeking = matches!(
-                f.pointer.and_then(|point| layout::hit(p, point)),
-                Some(Control::Seek(_))
-            );
-            let grow = if seeking && media.can_seek { 2.0 } else { 0.0 };
+            let grow = 2.0 * f.hover[Control::Seek(0.0).slot()];
             let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
             let shown = (media.progress_at(f.now) + f.behind).clamp(0.0, 1.0);
             let played = shown * part(THIRD);
@@ -1127,16 +1177,17 @@ impl Renderer {
             let r = slid(r, (p.center_x() - r.center_x()) * 0.35 * (1.0 - t));
             let middle = (r.center_x(), r.y + r.h / 2.0);
             self.scaled(0.6 + 0.4 * t, middle, || {
-                if f.pointer.is_some_and(|point| r.contains(point)) {
-                    self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o)?;
-                }
-                self.control(control, media.playing, r, o)
+                let hover = f.hover[control.slot()];
+                self.scaled(0.8 + 0.2 * hover, middle, || {
+                    self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o * hover)
+                })?;
+                self.control(control, f.paused, r, o)
             })?;
         }
         Ok(())
     }
 
-    fn control(&self, control: Control, playing: bool, r: Rect, opacity: f32) -> Result<()> {
+    fn control(&self, control: Control, paused: f32, r: Rect, opacity: f32) -> Result<()> {
         let size = if control == Control::PlayPause {
             29.0
         } else {
@@ -1168,12 +1219,20 @@ impl Renderer {
                 line(16.5, 5.4, 16.6, 1.9);
                 [at(5.5, 5.0), at(5.5, 17.0), at(13.5, 11.0)]
             }
-            _ if playing => {
-                line(7.0, 5.0, 17.0, 4.0);
-                line(15.0, 5.0, 17.0, 4.0);
-                return Ok(());
+            _ => {
+                let middle = (r.center_x(), r.y + r.h / 2.0);
+                self.scaled(1.0 - 0.4 * paused, middle, || {
+                    unsafe { brush.SetOpacity(1.0 - paused) };
+                    line(7.0, 5.0, 17.0, 4.0);
+                    line(15.0, 5.0, 17.0, 4.0);
+                    Ok(())
+                })?;
+                unsafe { brush.SetOpacity(paused) };
+                let play = [at(7.0, 4.5), at(7.0, 17.5), at(17.5, 11.0)];
+                return self.scaled(0.6 + 0.4 * paused, middle, || {
+                    self.soft_polygon(&play, &brush, 1.6 * scale)
+                });
             }
-            _ => [at(7.0, 4.5), at(7.0, 17.5), at(17.5, 11.0)],
         };
         self.soft_polygon(&triangle, &brush, 1.6 * scale)
     }
@@ -1267,7 +1326,7 @@ impl Renderer {
     }
 
     fn update_cover(&mut self, f: &Frame) {
-        let art = f.model.media.as_ref().and_then(|m| m.art.as_ref());
+        let art = f.model.seen_media().and_then(|m| m.art.as_ref());
         if art.map(|a| a.id) != self.cover.as_ref().map(|c| c.id) {
             let new = art.map(|art| self.load_cover(art));
             self.old_cover = std::mem::replace(&mut self.cover, new);
@@ -1277,7 +1336,7 @@ impl Renderer {
                 f64::NEG_INFINITY
             };
         }
-        if !self.fading(f.now) {
+        if f.now - self.cover_changed >= COVER_FADE {
             self.old_cover = None;
         }
     }
@@ -1369,15 +1428,53 @@ impl Renderer {
         tint: Color,
         opacity: f32,
     ) -> Result<()> {
-        let line = self.line(font, text, r.w, r.h, size, weight, align)?;
-        let hidden = text_width(&line)? - r.w;
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        let Some((old, t)) = self.replaced(text) else {
+            let line = self.line(font, text, r.w, r.h, size, weight, align)?;
+            return self.write_line(&line, r, size, align, tint, opacity);
+        };
+        let same = unchanged(old, text);
+        let part = |text: &str, still: bool, y: f32, opacity: f32| -> Result<()> {
+            let line = self.line(font, text, r.w, r.h, size, weight, align)?;
+            let clear = self.brush([0.0; 4], 0.0)?;
+            for (i, _) in same.iter().enumerate().filter(|(_, s)| **s != still) {
+                let range = DWRITE_TEXT_RANGE {
+                    startPosition: i as u32,
+                    length: 1,
+                };
+                unsafe { line.SetDrawingEffect(&clear, range)? };
+            }
+            let at = Rect::new(r.x, r.y + y, r.w, r.h);
+            self.write_line(&line, at, size, align, tint, opacity)
+        };
+        let move_by = size * 0.4;
+        let (gone, here) = (ease(t / 0.45), arrive(t, 0.3, 1.0));
+        if same.contains(&true) {
+            part(text, true, 0.0, opacity)?;
+        }
+        part(old, false, -move_by * gone, opacity * (1.0 - gone))?;
+        part(text, false, move_by * (1.0 - here), opacity * here)
+    }
+
+    fn write_line(
+        &self,
+        line: &IDWriteTextLayout,
+        r: Rect,
+        size: f32,
+        align: DWRITE_TEXT_ALIGNMENT,
+        tint: Color,
+        opacity: f32,
+    ) -> Result<()> {
+        let hidden = text_width(line)? - r.w;
         if hidden > 0.0 && align == LEFT {
             let fade = (hidden * 1.5).min(size * 1.6);
             let brush = self.fading_out(r.x + r.w - fade, r.x + r.w, tint, opacity)?;
             unsafe {
                 self.d2d_target.DrawTextLayout(
                     point(r.x, r.y),
-                    &line,
+                    line,
                     &brush,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP,
                 );
@@ -1387,7 +1484,7 @@ impl Renderer {
         unsafe {
             self.d2d_target.DrawTextLayout(
                 point(r.x, r.y),
-                &line,
+                line,
                 &self.brush(tint, opacity)?,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
             );
@@ -1581,6 +1678,26 @@ fn text_width(line: &IDWriteTextLayout) -> Result<f32> {
     Ok(metrics.width)
 }
 
+fn mixed(a: Color, b: Color, t: f32) -> Color {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn silence(f: &Frame) -> f32 {
+    f.muted.max(1.0 - (f.volume * 100.0).clamp(0.0, 1.0))
+}
+
+// letters that stay put when one text takes over from another, like the hour in a clock
+fn unchanged(old: &str, new: &str) -> Vec<bool> {
+    let (a, b): (Vec<_>, Vec<_>) = (old.encode_utf16().collect(), new.encode_utf16().collect());
+    let same: Vec<_> = a.iter().zip(&b).map(|(a, b)| a == b).collect();
+    let count = same.iter().filter(|s| **s).count();
+    if a.len() == b.len() && count * 2 > a.len() {
+        same
+    } else {
+        vec![false; a.len().max(b.len())]
+    }
+}
+
 fn media_title(p: Rect) -> Rect {
     Rect::new(p.x + 41.0, p.y, 144.0, p.h)
 }
@@ -1603,4 +1720,18 @@ fn slid(r: Rect, x: f32) -> Rect {
 
 fn inset(r: Rect, dx: f32) -> Rect {
     Rect::new(r.x + dx, r.y, r.w - dx * 2.0, r.h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_changed_digits_move() {
+        let moved = |old, new| unchanged(old, new).iter().filter(|s| !**s).count();
+        assert_eq!(moved("3:54 AM", "3:55 AM"), 1);
+        assert_eq!(moved("9:59 AM", "10:00 AM"), 8, "nothing lines up");
+        assert_eq!(moved("Night", "Light"), 1);
+        assert_eq!(moved("Hello", "World"), 5);
+    }
 }

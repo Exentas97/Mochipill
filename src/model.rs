@@ -137,6 +137,7 @@ pub enum Update {
 #[derive(Default)]
 pub struct Model {
     pub media: Option<Media>,
+    last_media: Option<Media>,
     pub volume: Option<Volume>,
     pub battery: Option<Battery>,
     pub stats: Stats,
@@ -151,6 +152,18 @@ pub struct Model {
 }
 
 impl Model {
+    pub fn set_media(&mut self, media: Option<Media>) {
+        let old = std::mem::replace(&mut self.media, media);
+        if self.media.is_none() && old.is_some() {
+            self.last_media = old;
+        }
+    }
+
+    // still there while the player fades away
+    pub fn seen_media(&self) -> Option<&Media> {
+        self.media.as_ref().or(self.last_media.as_ref())
+    }
+
     pub fn set_volume(&mut self, volume: Option<Volume>, now: f64) {
         // first reading is not a change
         if let (Some(old), Some(new)) = (self.volume, volume) {
@@ -524,5 +537,13 @@ mod tests {
         image.extend([0, 0, 200, 255].repeat(4));
         let [r, g, b] = accent(&image).unwrap();
         assert!(r > 0.9 && g < 0.4 && b < 0.4);
+    }
+
+    #[test]
+    fn remembers_the_song_that_just_ended() {
+        let mut m = Model::default();
+        m.set_media(song(true));
+        m.set_media(None);
+        assert!(m.media.is_none() && m.seen_media().is_some());
     }
 }

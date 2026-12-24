@@ -1,12 +1,13 @@
 use crate::anim::{RectSpring, Spring};
-use crate::layout::{self, is_small, Rect};
-use crate::model::{Model, Stats, View};
+use crate::layout::{self, is_small, Control, Rect};
+use crate::model::{Model, Stats, Update, View};
 use crate::render::Frame;
 
 const OPEN: f32 = 0.5;
 const CLOSE: f32 = 0.32;
 // how far open before the first part of the big view arrives
 pub const CLEARED: f32 = 0.1;
+pub const UPDATE: usize = 4;
 
 pub struct Motion {
     view: View,
@@ -29,6 +30,12 @@ pub struct Motion {
     stats: [Spring; 2],
     // how far the song bar still is from the real position
     behind: Spring,
+    muted: Spring,
+    installing: Spring,
+    // previous, play, next, seek, update
+    hover: [Spring; 5],
+    last_big: View,
+    swapped: Spring,
     played: f32,
     moving: bool,
 }
@@ -57,6 +64,11 @@ impl Motion {
             volume_seen: Spring::smooth(0.0),
             stats: [Spring::gentle(0.0); 2],
             behind: Spring::gentle(0.0),
+            muted: Spring::smooth(0.0),
+            installing: Spring::smooth(0.0),
+            hover: [Spring::smooth(0.0); 5],
+            last_big: view,
+            swapped: Spring::smooth(1.0),
             played: 0.0,
             moving: false,
         }
@@ -78,13 +90,34 @@ impl Motion {
         self.top.target = layout::top(view);
     }
 
-    pub fn follow(&mut self, model: &Model, now: f64) {
+    pub fn follow(&mut self, model: &Model, now: f64, pointer: Option<(f32, f32)>) {
+        let on = |yes| if yes { 1.0 } else { 0.0 };
+        self.muted.target = on(model.volume.is_some_and(|v| v.muted));
+        self.installing.target = on(model.update == Update::Installing);
+        self.set_hover(model, pointer);
         self.set_paused(!model.is_playing());
         let level = model.volume.map_or(0.0, |v| v.level);
         self.set_volume(level, model.volume_changed());
         self.set_stats(model.stats);
         let played = model.media.as_ref().map_or(0.0, |m| m.progress_at(now));
         self.set_played(played * 100.0);
+    }
+
+    fn set_hover(&mut self, model: &Model, pointer: Option<(f32, f32)>) {
+        let over = pointer.and_then(|point| match self.view {
+            View::Player if self.open == 1.0 => {
+                let control = layout::hit(layout::target(View::Player, false), point)?;
+                let can_seek = model.media.as_ref().is_some_and(|m| m.can_seek);
+                (can_seek || !matches!(control, Control::Seek(_))).then(|| control.slot())
+            }
+            View::Update if model.update == Update::Ready => {
+                self.pill().contains(point).then_some(UPDATE)
+            }
+            _ => None,
+        });
+        for (i, spring) in self.hover.iter_mut().enumerate() {
+            spring.target = if over == Some(i) { 1.0 } else { 0.0 };
+        }
     }
 
     fn set_stats(&mut self, stats: Stats) {
@@ -134,6 +167,8 @@ impl Motion {
                 self.open = 1.0;
             } else if self.open > 0.0 && self.big != view {
                 self.open = CLEARED;
+                self.last_big = self.big;
+                self.swapped.value = 0.0;
                 self.opacity.value = 0.0;
             }
             self.big = view;
@@ -183,9 +218,13 @@ impl Motion {
             &mut self.volume,
             &mut self.volume_seen,
             &mut self.behind,
+            &mut self.muted,
+            &mut self.installing,
+            &mut self.swapped,
         ]
         .into_iter()
         .chain(&mut self.stats)
+        .chain(&mut self.hover)
         {
             self.moving |= !spring.settled();
             spring.step(dt);
@@ -231,6 +270,11 @@ impl Motion {
             volume_seen: self.volume_seen.value,
             stats: self.stats.map(|s| s.value / 100.0),
             behind: self.behind.value / 100.0,
+            muted: self.muted.value,
+            installing: self.installing.value,
+            hover: self.hover.map(|s| s.value),
+            last_big: self.last_big,
+            swapped: self.swapped.value,
             now,
             level,
             time,
@@ -335,7 +379,7 @@ mod tests {
         let mut m = Motion::new(View::Dashboard, false);
         let cpu = |m: &Motion| m.stats[0].value;
         model.stats.cpu = 0.5;
-        m.follow(&model, 0.0);
+        m.follow(&model, 0.0, None);
         m.step(1.0 / 60.0);
         assert!(cpu(&m) > 0.0 && cpu(&m) < 10.0, "no jump: {}", cpu(&m));
         for _ in 0..60 {
@@ -360,5 +404,35 @@ mod tests {
             m.step(1.0 / 60.0);
         }
         assert_eq!(m.behind.value, 0.0);
+    }
+
+    #[test]
+    fn dashboard_gives_way_to_the_player_without_a_jump() {
+        let mut m = Motion::new(View::Dashboard, false);
+        m.aim(View::Player, false);
+        assert_eq!((m.last_big, m.big), (View::Dashboard, View::Player));
+        assert_eq!(m.swapped.value, 0.0);
+        for _ in 0..90 {
+            m.step(1.0 / 60.0);
+        }
+        assert_eq!(m.swapped.value, 1.0);
+    }
+
+    #[test]
+    fn hover_fades_in_and_out() {
+        let mut model = Model::default();
+        model.set_media(Some(Default::default()));
+        let mut m = Motion::new(View::Player, false);
+        let (_, play) = layout::buttons(layout::target(View::Player, false))[1];
+        let middle = Some((play.center_x(), play.y + play.h / 2.0));
+        m.follow(&model, 0.0, middle);
+        m.step(1.0 / 60.0);
+        let play = |m: &Motion| m.hover[Control::PlayPause.slot()].value;
+        assert!(play(&m) > 0.0 && play(&m) < 0.5);
+        m.follow(&model, 0.0, None);
+        for _ in 0..60 {
+            m.step(1.0 / 60.0);
+        }
+        assert_eq!(play(&m), 0.0);
     }
 }

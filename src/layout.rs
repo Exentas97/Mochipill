@@ -172,6 +172,17 @@ pub enum Control {
     Seek(f32),
 }
 
+impl Control {
+    pub fn slot(self) -> usize {
+        match self {
+            Self::Previous => 0,
+            Self::PlayPause => 1,
+            Self::Next => 2,
+            Self::Seek(_) => 3,
+        }
+    }
+}
+
 const BUTTON: f32 = 44.0;
 
 pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {

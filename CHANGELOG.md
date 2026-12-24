@@ -26,6 +26,8 @@ Notable changes to this project. The format follows
 - While a song is paused, the player shows the time where the sound bars were. The
   clock glides there when the player opens.
 - Numbers count and bars glide to new values instead of jumping.
+- The clock, song titles, icons and buttons fade into their next state. When the
+  minute changes, only the digits that differ move.
 - Long song titles fade out at the edge instead of ending in dots.
 - The cover and sound bars glide from the small pill into the player.
 - Covers and their colours fade into each other when the song changes.
