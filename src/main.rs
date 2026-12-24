@@ -32,6 +32,7 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
@@ -43,10 +44,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, KillTimer, LoadCursorW,
     MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
     SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow, IDC_ARROW,
-    MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP,
-    WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    MB_ICONASTERISK, MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE,
+    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP,
+    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
@@ -291,11 +293,8 @@ impl App {
                 return;
             }
         }
-        if self.model.view() == View::Calendar {
-            let arrows = layout::month_arrows();
-            if let Some(i) = arrows.iter().position(|r| r.contains(point)) {
-                self.model.month += [-1, 1][i];
-            }
+        if let Some(spot) = self.model.spot_at(point) {
+            self.model.press(spot, now);
             return;
         }
         if self.model.view() == View::Update {
@@ -438,7 +437,11 @@ impl App {
 
         let bars =
             matches!(view, View::Media | View::Song | View::Player) && self.model.is_playing();
-        let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
+        if std::mem::take(&mut self.model.ring) {
+            let _ = unsafe { MessageBeep(MB_ICONASTERISK) };
+        }
+        let timing = self.model.timer.is_running();
+        let live = timing || moving || bars || self.model.pointer_inside() || self.model.waiting();
         if on_screen && (live || self.dirty) {
             self.present(pointer, now)?;
             self.motion.title_overflow = self.renderer.title_overflow();
@@ -455,6 +458,7 @@ impl App {
             () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
             () if bars => Some(BARS_WAIT),
+            () if timing && !self.model.pointer_inside() => Some(IDLE_WAIT),
             () if live => Some(POINTER_WAIT),
             () => Some(IDLE_WAIT.min(next_clock)),
         })

@@ -10,8 +10,9 @@ pub const CLEARED: f32 = 0.1;
 pub const UPDATE: usize = 4;
 pub const VOLUME: usize = 5;
 pub const TABS: usize = 7;
-pub const ARROWS: usize = TABS + 6;
-pub const HOVERS: usize = ARROWS + 2;
+// then whatever the open page has
+pub const PAGE: usize = TABS + 6;
+pub const HOVERS: usize = PAGE + 12;
 
 // scrolls to the end, rests, comes back and starts over
 fn there_and_back(t: f64, distance: f32) -> f32 {
@@ -53,6 +54,11 @@ pub struct Motion {
     strip: Spring,
     tab: Spring,
     month: Spring,
+    timer_set: Spring,
+    ticking: Spring,
+    // what the timer bar still has to catch up with
+    timer_behind: Spring,
+    timer: f32,
     last_big: View,
     swapped: Spring,
     played: f32,
@@ -95,6 +101,10 @@ impl Motion {
             strip: Spring::smooth(if is_small(view) { 0.0 } else { 1.0 }),
             tab: Spring::fluid(0.0),
             month: Spring::fluid(0.0),
+            timer_set: Spring::smooth(0.0),
+            ticking: Spring::smooth(0.0),
+            timer_behind: Spring::gentle(0.0),
+            timer: 0.0,
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,
@@ -143,6 +153,7 @@ impl Motion {
         self.set_volume(level, model.volume_changed());
         self.set_stats(model.stats);
         self.set_tab(model);
+        self.set_timer(model, now);
         self.month.target = model.month as f32;
         if self.open == 0.0 {
             self.month.value = self.month.target;
@@ -162,11 +173,6 @@ impl Motion {
                 let can_seek = model.media.as_ref().is_some_and(|m| m.can_seek);
                 (can_seek || !matches!(control, Control::Seek(_))).then(|| control.slot())
             }
-            View::Calendar => {
-                let arrows = layout::month_arrows();
-                let over = arrows.iter().position(|r| r.contains(point))?;
-                Some(ARROWS + over)
-            }
             View::Update if model.update == Update::Ready => {
                 self.pill().contains(point).then_some(UPDATE)
             }
@@ -174,7 +180,7 @@ impl Motion {
                 let pill = layout::target(View::Volume, layout::USUAL);
                 (self.dragging || layout::over_volume_bar(pill, point)).then_some(VOLUME)
             }
-            _ => None,
+            _ => model.spot_at(point).map(|spot| PAGE + spot),
         });
         for (i, spring) in self.hover.iter_mut().enumerate() {
             spring.target = if over.or(tab) == Some(i) { 1.0 } else { 0.0 };
@@ -188,6 +194,18 @@ impl Motion {
             self.title_since = now;
         }
         self.title_scroll.target = there_and_back(now - self.title_since, self.title_overflow);
+    }
+
+    fn set_timer(&mut self, model: &Model, now: f64) {
+        let on = |yes| if yes { 1.0 } else { 0.0 };
+        self.timer_set.target = on(model.timer.is_set());
+        self.ticking.target = on(model.timer.is_running());
+        let share = model.timer.share(now) * 100.0;
+        let jump = self.timer - share;
+        self.timer = share;
+        if jump.abs() > 2.0 {
+            self.timer_behind.value += jump;
+        }
     }
 
     fn set_tab(&mut self, model: &Model) {
@@ -306,6 +324,9 @@ impl Motion {
             &mut self.strip,
             &mut self.tab,
             &mut self.month,
+            &mut self.timer_set,
+            &mut self.ticking,
+            &mut self.timer_behind,
         ]
         .into_iter()
         .chain(&mut self.stats)
@@ -361,6 +382,9 @@ impl Motion {
             strip: self.strip.value,
             tab: self.tab.value,
             month: self.month.value,
+            timer: ((self.timer + self.timer_behind.value) / 100.0).clamp(0.0, 1.0),
+            timer_set: self.timer_set.value,
+            ticking: self.ticking.value,
             last_big: self.last_big,
             swapped: self.swapped.value,
             title_scroll: self.title_scroll.value,
@@ -550,5 +574,21 @@ mod tests {
             places.windows(2).all(|p| (p[1] - p[0]).abs() < 2.5),
             "no jump"
         );
+    }
+
+    #[test]
+    fn timer_bar_glides_when_minutes_are_added() {
+        let mut model = Model::default();
+        let mut m = Motion::new(View::Tools, layout::USUAL);
+        model.timer.add(60.0, 0.0);
+        m.follow(&model, 0.0, None);
+        let shown = |m: &Motion| m.timer + m.timer_behind.value;
+        assert!(shown(&m).abs() < 0.01, "starts from empty");
+        for _ in 0..200 {
+            m.step(1.0 / 60.0);
+        }
+        assert!((shown(&m) - 100.0).abs() < 0.5);
+        m.follow(&model, 1.0, None);
+        assert!(!m.moving(), "counting down needs no spring");
     }
 }

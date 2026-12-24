@@ -93,6 +93,7 @@ fn main() -> Result<()> {
         ("player", View::Player, None),
         ("system", View::System, Some(low)),
         ("calendar", View::Calendar, None),
+        ("tools", View::Tools, None),
     ] {
         // a new one each time, so no text is still fading from the picture before
         let mut renderer = Renderer::new(DPI)?;

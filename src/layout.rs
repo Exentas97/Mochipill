@@ -55,6 +55,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
+        View::Tools => (348.0, 128.0 + STRIP),
     }
 }
 
@@ -66,7 +67,7 @@ pub fn target(view: View, room: Room) -> Rect {
 pub fn is_small(view: View) -> bool {
     !matches!(
         view,
-        View::Dashboard | View::Player | View::System | View::Calendar
+        View::Dashboard | View::Player | View::System | View::Calendar | View::Tools
     )
 }
 
@@ -95,7 +96,12 @@ fn distance_from_home(view: View) -> u8 {
         View::Power => 4,
         View::Note => 5,
         View::Update => 6,
-        View::Connected | View::Dashboard | View::Player | View::System | View::Calendar => 7,
+        View::Connected
+        | View::Dashboard
+        | View::Player
+        | View::System
+        | View::Calendar
+        | View::Tools => 7,
     }
 }
 
@@ -265,6 +271,22 @@ pub fn month_arrows() -> [Rect; 2] {
     [p.x + 18.0, p.x + p.w - 46.0].map(|x| Rect::new(x, p.y + 11.0, 28.0, 24.0))
 }
 
+// minutes to add, then pause and reset
+pub fn timer_buttons() -> [Rect; 6] {
+    let p = content(View::Tools);
+    let w = (p.w - 48.0 - 3.0 * 8.0) / 4.0;
+    let chip = |i: f32| Rect::new(p.x + 24.0 + i * (w + 8.0), p.y + 84.0, w, 28.0);
+    let round = |from_right: f32| Rect::new(p.x + p.w - from_right, p.y + 17.0, 36.0, 36.0);
+    [
+        chip(0.0),
+        chip(1.0),
+        chip(2.0),
+        chip(3.0),
+        round(104.0),
+        round(60.0),
+    ]
+}
+
 // row 0 has the names of the days
 pub fn month_cell(row: usize, column: usize) -> Rect {
     let p = content(View::Calendar);
@@ -322,7 +344,7 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 12] = [
+    const ALL: [View; 13] = [
         View::Clock,
         View::Media,
         View::Song,
@@ -335,6 +357,7 @@ mod tests {
         View::Player,
         View::System,
         View::Calendar,
+        View::Tools,
     ];
 
     fn player() -> Rect {

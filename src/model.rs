@@ -2,9 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::calendar::Day;
-use crate::layout::{self, Room};
+use crate::layout::{self, Rect, Room};
 use crate::sensors::Readings;
 use crate::settings::Settings;
+use crate::timer::Timer;
 use crate::water;
 
 // seconds
@@ -15,6 +16,8 @@ const CALM: f32 = 0.7;
 const BUSY_FOR: f64 = 10.0;
 const BUSY_NOTICE: f64 = 4.0;
 const DOWNLOAD_NOTICE: f64 = 6.0;
+const TIMER_NOTICE: f64 = 8.0;
+pub const TIMER_STEPS: [u32; 4] = [1, 5, 10, 30];
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -42,6 +45,7 @@ pub enum View {
     Player,
     System,
     Calendar,
+    Tools,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -234,6 +238,7 @@ pub enum Sign {
     Unlocked,
     Busy,
     Download,
+    Bell,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -306,6 +311,9 @@ pub struct Model {
     pub today: Day,
     // months away from this one
     pub month: i32,
+    pub timer: Timer,
+    // the timer just ended
+    pub ring: bool,
     held: bool,
 }
 
@@ -433,6 +441,10 @@ impl Model {
             self.page = None;
             self.month = 0;
         }
+        if self.timer.ran_out(now) {
+            self.ring = true;
+            self.tell(Note::new(Sign::Bell, "Time is up"), TIMER_NOTICE, now);
+        }
         if self.notice.is_some_and(|(_, until)| now >= until) {
             self.notice = None;
         }
@@ -524,8 +536,36 @@ impl Model {
         let player = self.media.is_some().then_some(View::Player);
         player
             .into_iter()
-            .chain([View::Dashboard, View::System, View::Calendar])
+            .chain([View::Dashboard, View::System, View::Calendar, View::Tools])
             .collect()
+    }
+
+    // what can be pressed on the open page, besides the player
+    pub fn spots(&self) -> Vec<(usize, Rect)> {
+        let rects = match self.view() {
+            View::Calendar => layout::month_arrows().to_vec(),
+            View::Tools => layout::timer_buttons().to_vec(),
+            _ => Vec::new(),
+        };
+        rects.into_iter().enumerate().collect()
+    }
+
+    pub fn spot_at(&self, point: (f32, f32)) -> Option<usize> {
+        let found = self.spots().into_iter().find(|(_, r)| r.contains(point));
+        found.map(|(spot, _)| spot)
+    }
+
+    pub fn press(&mut self, spot: usize, now: f64) {
+        match (self.view(), spot) {
+            (View::Calendar, _) => self.month += [-1, 1][spot],
+            (View::Tools, 0..=3) => {
+                let minutes = f64::from(TIMER_STEPS[spot]);
+                self.timer.add(minutes * 60.0, now);
+            }
+            (View::Tools, 4) => self.timer.pause_or_go(now),
+            (View::Tools, 5) => self.timer = Timer::default(),
+            _ => {}
+        }
     }
 
     pub fn turn_to(&mut self, page: View) {
@@ -978,5 +1018,22 @@ mod tests {
         assert!(m.clickable().is_some());
         m.tick(20.0);
         assert_ne!(m.view(), View::Note);
+    }
+
+    #[test]
+    fn timer_rings_when_it_ends() {
+        let mut m = Model::default();
+        m.expand();
+        m.turn_to(View::Tools);
+        let five = layout::timer_buttons()[1];
+        let spot = m.spot_at((five.center_x(), five.y + 3.0));
+        m.press(spot.unwrap(), 0.0);
+        assert_eq!(m.timer.left(0.0), 300.0);
+        m.tick(299.0);
+        assert!(!m.ring);
+        m.tick(300.0);
+        assert!(m.ring);
+        assert_eq!(m.note().unwrap().text, "Time is up");
+        assert_eq!(m.view(), View::Note);
     }
 }

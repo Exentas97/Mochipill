@@ -47,9 +47,9 @@ use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
     accent, minutes_text, speed_text, track_time, Art, Battery, Fact, Media, Model, Note, Service,
-    Sign, View, SHARES,
+    Sign, View, SHARES, TIMER_STEPS,
 };
-use crate::motion::{ARROWS, CLEARED, HOVERS, TABS, UPDATE, VOLUME};
+use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::system;
 use crate::water::{self, Water};
@@ -84,6 +84,9 @@ mod icon {
     pub const OPEN: &str = "\u{E8A7}";
     pub const HOME: &str = "\u{E80F}";
     pub const SYSTEM: &str = "\u{E9D9}";
+    pub const TIMER: &str = "\u{E916}";
+    pub const BELL: &str = "\u{EA8F}";
+    pub const RESET: &str = "\u{E72C}";
     pub const CALENDAR: &str = "\u{E787}";
     pub const LEFT: &str = "\u{E76B}";
     pub const RIGHT: &str = "\u{E76C}";
@@ -129,6 +132,10 @@ pub struct Frame<'a> {
     pub tab: f32,
     // sits between two while the calendar turns
     pub month: f32,
+    // what is left of the timer
+    pub timer: f32,
+    pub timer_set: f32,
+    pub ticking: f32,
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -181,7 +188,7 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
-    wording: [Wording; 8],
+    wording: [Wording; 9],
     now: f64,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
@@ -480,6 +487,7 @@ impl Renderer {
             View::Player => self.player(f, p),
             View::System => self.system(f, p),
             View::Calendar => self.calendar(f, p),
+            View::Tools => self.tools(f, p),
         }
     }
 
@@ -655,6 +663,11 @@ impl Renderer {
     fn update_wording(&mut self, f: &Frame) {
         let media = f.model.seen_media();
         let note = f.model.note();
+        // counts unseen while the page is closed
+        let timer = match f.big {
+            View::Tools if f.open > 0.0 => timer_text(f),
+            _ => String::new(),
+        };
         let words = [
             f.time.to_owned(),
             f.date.to_owned(),
@@ -666,6 +679,7 @@ impl Renderer {
                 .map_or(String::new(), |b| format!("{}%", b.percent)),
             note.map_or(String::new(), |n| n.text.clone()),
             note.map_or(String::new(), |n| glyph(n.sign).to_owned()),
+            timer,
         ];
         let clock = clock_face(f.model.settings.clock_style);
         for (i, (wording, text)) in self.wording.iter_mut().zip(words).enumerate() {
@@ -867,6 +881,10 @@ impl Renderer {
                 let [r, g, b] = self.accent(f.now, [1.0; 3]);
                 let points = edge_points(pill, 1.8, played);
                 self.line_through(&points, 1.8, [r, g, b, 1.0], f.opacity)
+            }
+            (View::Clock, ..) if f.timer_set > 0.01 => {
+                let points = edge_points(pill, 1.8, f.timer);
+                self.line_through(&points, 1.8, WHITE, f.opacity * f.timer_set)
             }
             (View::Power, _, Some(battery)) => {
                 let charge = f32::from(battery.percent) / 100.0 * f.opacity;
@@ -1236,6 +1254,7 @@ impl Renderer {
                 View::Player => icon::MUSIC,
                 View::System => icon::SYSTEM,
                 View::Calendar => icon::CALENDAR,
+                View::Tools => icon::TIMER,
                 _ => icon::HOME,
             };
             let at = layout::tab(pill, offset);
@@ -1272,7 +1291,7 @@ impl Renderer {
             let t = arrive(f.open, SECOND.0, SECOND.1);
             let arrows = layout::month_arrows().into_iter();
             for (i, (r, glyph)) in arrows.zip([icon::LEFT, icon::RIGHT]).enumerate() {
-                let hover = f.hover[ARROWS + i];
+                let hover = f.hover[PAGE + i];
                 self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, 0.13], f.opacity * t * hover)?;
                 self.icon(glyph, r, 11.0, mixed(GREY, WHITE, hover), f.opacity * t)?;
             }
@@ -1291,6 +1310,57 @@ impl Renderer {
             }
             Ok(())
         })
+    }
+
+    fn tools(&self, f: &Frame, p: Rect) -> Result<()> {
+        self.fitted(f, p, |f| {
+            let part = |(start, end)| arrive(f.open, start, end);
+            let buttons = layout::timer_buttons();
+            let t = part(TITLE);
+            let time = Rect::new(p.x + 24.0, p.y + 12.0, 190.0, 46.0);
+            let time = slid(time, 14.0 * (1.0 - t));
+            let tint = mixed(GREY, WHITE, f.timer_set);
+            let label = timer_text(f);
+            self.text(&label, time, 36.0, BOLD, LEFT, tint, f.opacity * t)?;
+
+            let t = part(SECOND);
+            let o = f.opacity * t * (0.35 + 0.65 * f.timer_set);
+            for spot in [4, 5] {
+                let r = slid(buttons[spot], 14.0 * (1.0 - t));
+                let light = 0.10 + 0.12 * f.hover[PAGE + spot] * f.timer_set;
+                self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, light], o)?;
+                if spot == 5 {
+                    self.icon(icon::RESET, r, 14.0, WHITE, o)?;
+                } else {
+                    let middle = (r.center_x(), r.y + r.h / 2.0);
+                    self.scaled(0.72, middle, || {
+                        self.control(Control::PlayPause, 1.0 - f.ticking, r, o)
+                    })?;
+                }
+            }
+            let bar = Rect::new(p.x + 24.0, p.y + 66.0, p.w - 48.0, 4.0);
+            self.meter(bar, f.timer * part(LAST), WHITE, f.opacity * t)?;
+
+            for (i, minutes) in TIMER_STEPS.iter().enumerate() {
+                let start = THIRD.0 + 0.05 * i as f32;
+                let t = arrive(f.open, start, start + 0.4);
+                let mut r = buttons[i];
+                r.y += 8.0 * (1.0 - t);
+                self.button(
+                    &format!("+{minutes} min"),
+                    r,
+                    f.hover[PAGE + i],
+                    f.opacity * t,
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    fn button(&self, label: &str, r: Rect, hover: f32, opacity: f32) -> Result<()> {
+        let light = 0.10 + 0.12 * hover;
+        self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, light], opacity)?;
+        self.text(label, r, 13.0, BOLD, CENTER, WHITE, opacity)
     }
 
     fn month(&self, f: &Frame, p: Rect, by: i32, first: i32, opacity: f32) -> Result<()> {
@@ -2041,12 +2111,17 @@ fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
     (name.to_owned(), value, share)
 }
 
+fn timer_text(f: &Frame) -> String {
+    track_time(f.model.timer.left(f.now).ceil())
+}
+
 fn glyph(sign: Sign) -> &'static str {
     match sign {
         Sign::Locked => icon::LOCKED,
         Sign::Unlocked => icon::UNLOCKED,
         Sign::Busy => icon::SYSTEM,
         Sign::Download => icon::DOWNLOAD,
+        Sign::Bell => icon::BELL,
     }
 }
 

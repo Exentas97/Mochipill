@@ -39,7 +39,8 @@ first time.
 ## Usage
 
 - **Hover** or **click** to expand. The tabs along the top switch between music, home,
-  system and the calendar.
+  system, the calendar and
+  a timer.
 - **Click** the buttons to control playback, or the progress bar to seek.
 - **Click the cover** in the player to open the app the music comes from.
 - **Scroll** to change the volume, or drag the bar when it shows.

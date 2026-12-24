@@ -12,5 +12,6 @@ pub mod render;
 pub mod sensors;
 pub mod settings;
 pub mod system;
+pub mod timer;
 pub mod update;
 pub mod water;
