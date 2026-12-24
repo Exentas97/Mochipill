@@ -296,6 +296,7 @@ impl App {
 
         let view = self.model.view();
         self.motion.aim(view, self.model.battery.is_some());
+        self.motion.set_paused(!self.model.is_playing());
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
         let moving = busy || self.motion.moving();

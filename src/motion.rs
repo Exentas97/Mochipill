@@ -6,7 +6,7 @@ use crate::render::Frame;
 const OPEN: f32 = 0.5;
 const CLOSE: f32 = 0.32;
 // how far open before the first part of the big view arrives
-pub const CLEARED: f32 = 0.2;
+pub const CLEARED: f32 = 0.1;
 
 pub struct Motion {
     view: View,
@@ -22,6 +22,7 @@ pub struct Motion {
     cover: RectSpring,
     bars: RectSpring,
     art_opacity: Spring,
+    paused: Spring,
     moving: bool,
 }
 
@@ -43,7 +44,8 @@ impl Motion {
             leaving: Spring::gentle(1.0),
             cover: RectSpring::new(cover),
             bars: RectSpring::new(bars),
-            art_opacity: Spring::smooth(if art.is_some() { 1.0 } else { 0.0 }),
+            art_opacity: Spring::quick(if art.is_some() { 1.0 } else { 0.0 }),
+            paused: Spring::smooth(0.0),
             moving: false,
         }
     }
@@ -62,6 +64,10 @@ impl Motion {
         }
         (self.width.target, self.height.target) = layout::size(view, has_battery);
         self.top.target = layout::top(view);
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused.target = if paused { 1.0 } else { 0.0 };
     }
 
     fn change(&mut self, view: View, has_battery: bool) {
@@ -127,6 +133,7 @@ impl Motion {
             &mut self.opacity,
             &mut self.leaving,
             &mut self.art_opacity,
+            &mut self.paused,
         ] {
             self.moving |= !spring.settled();
             spring.step(dt);
@@ -167,6 +174,7 @@ impl Motion {
             cover: self.cover.rect(),
             bars: self.bars.rect(),
             art_opacity: self.art_opacity.value,
+            paused: self.paused.value,
             now,
             level,
             time,

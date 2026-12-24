@@ -57,10 +57,10 @@ const GREEN: Color = [0.24, 0.86, 0.52, 1.0];
 const RED: Color = [1.0, 0.30, 0.27, 1.0];
 
 // share of the opening each part takes: start, end
-const TITLE: (f32, f32) = (CLEARED, 0.65);
-const SECOND: (f32, f32) = (0.3, 0.75);
-const THIRD: (f32, f32) = (0.4, 0.88);
-const LAST: (f32, f32) = (0.5, 1.0);
+const TITLE: (f32, f32) = (CLEARED, 0.5);
+const SECOND: (f32, f32) = (0.2, 0.62);
+const THIRD: (f32, f32) = (0.32, 0.8);
+const LAST: (f32, f32) = (0.42, 0.95);
 
 const LEFT: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_LEADING;
 const CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -96,6 +96,7 @@ pub struct Frame<'a> {
     pub cover: Rect,
     pub bars: Rect,
     pub art_opacity: f32,
+    pub paused: f32,
     pub now: f64,
     pub level: f32,
     pub time: &'a str,
@@ -457,6 +458,38 @@ impl Renderer {
         })
     }
 
+    // moves and grows with the cover
+    fn beside_cover(
+        &self,
+        f: &Frame,
+        p: Rect,
+        draw: impl FnOnce(&Frame) -> Result<()>,
+    ) -> Result<()> {
+        let (x, y, w) = (p.x + 20.0, p.y + 20.0, 66.0);
+        let scale = f.cover.w / w;
+        let frame = Frame {
+            opacity: f.opacity * ease((scale - 0.45) / 0.35),
+            ..*f
+        };
+        self.shifted((f.cover.x - x, f.cover.y - y), || {
+            self.scaled(scale, (x, y), || draw(&frame))
+        })
+    }
+
+    fn shifted(&self, (x, y): (f32, f32), draw: impl FnOnce() -> Result<()>) -> Result<()> {
+        let mut before = Matrix3x2::default();
+        unsafe { self.d2d_target.GetTransform(&mut before) };
+        let transform = Matrix3x2 {
+            M31: before.M31 + x,
+            M32: before.M32 + y,
+            ..before
+        };
+        unsafe { self.d2d_target.SetTransform(&transform) };
+        let drawn = draw();
+        unsafe { self.d2d_target.SetTransform(&before) };
+        drawn
+    }
+
     // shrinks and fades with the pill, so its edge never cuts through anything
     fn fitted(&self, f: &Frame, p: Rect, draw: impl FnOnce(&Frame) -> Result<()>) -> Result<()> {
         let scale = (f.width / p.w).min(f.height / p.h).min(1.0);
@@ -544,7 +577,8 @@ impl Renderer {
     }
 
     fn clock(&self, f: &Frame, p: Rect) -> Result<()> {
-        let carried = self.carries(f, View::Clock, View::Dashboard);
+        let carried = self.carries(f, View::Clock, View::Dashboard)
+            || (self.carries(f, View::Clock, View::Player) && f.model.media.is_some());
         let time = if carried { "" } else { f.time };
         let Some(battery) = f.model.battery else {
             return self.text(time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
@@ -558,6 +592,19 @@ impl Renderer {
         };
         let label = format!("{}%", battery.percent);
         self.text(&label, inner, 13.0, BOLD, RIGHT, tint, f.opacity)
+    }
+
+    // where the clock pill draws the time
+    fn clock_time(&self, f: &Frame) -> Result<Rect> {
+        let battery = f.model.battery.is_some();
+        let p = layout::target(View::Clock, battery);
+        let w = self.text_width(f.time, 14.0)?;
+        let x = if battery {
+            p.x + 17.0
+        } else {
+            p.center_x() - w / 2.0
+        };
+        Ok(Rect::new(x, p.y, w + 2.0, p.h))
     }
 
     fn media(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -904,13 +951,7 @@ impl Renderer {
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
         let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
         if self.carries(f, View::Clock, View::Dashboard) {
-            let small = layout::target(View::Clock, f.model.battery.is_some());
-            let x = if f.model.battery.is_some() {
-                small.x + 17.0
-            } else {
-                small.center_x() - self.text_width(f.time, 14.0)? / 2.0
-            };
-            let small = Rect { x, ..small };
+            let small = self.clock_time(f)?;
             self.carried(
                 f.time,
                 (small, 14.0),
@@ -953,30 +994,59 @@ impl Renderer {
     }
 
     fn player(&self, f: &Frame, p: Rect) -> Result<()> {
+        const TIME: f32 = 13.0;
         let Some(media) = &f.model.media else {
             return Ok(());
         };
+        // the time takes the place of the sound bars while paused
+        let time_width = self.text_width(f.time, TIME)? + 2.0;
+        let corner = Rect::new(p.x + 352.0 - time_width, p.y + 31.0, time_width, 20.0);
+        let mut at = player_title(p);
+        at.w += (corner.x - 14.0 - at.x - at.w).min(0.0) * f.paused;
+
         let title = title_of(media);
-        let at = player_title(p);
-        if self.carries(f, View::Media, View::Player) {
+        let carried = self.carries(f, View::Media, View::Player);
+        if carried {
             let small = media_title(layout::target(View::Media, false));
             self.song_title(title, small, at, self.grown(f), f.opacity)?;
         }
-        self.fitted(f, p, |f| self.player_parts(f, media, title, p))
+        let small_time = self.clock_time(f)?;
+        let time_carried = self.carries(f, View::Clock, View::Player);
+        let scale = f.cover.w / 66.0;
+        self.beside_cover(f, p, |f| {
+            if !carried {
+                let t = arrive(f.open, TITLE.0, TITLE.1);
+                let mut at = slid(at, 12.0 * (1.0 - t));
+                if time_carried {
+                    // stop short of the time while it is still on its way
+                    let time = small_time.x + (corner.x - small_time.x) * self.grown(f);
+                    let left = f.cover.x + (at.x - p.x - 20.0) * scale;
+                    at.w = at.w.min((time - 10.0 - left) / scale).max(0.0);
+                }
+                self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t)?;
+            }
+            let t = arrive(f.open, SECOND.0, SECOND.1);
+            let at = Rect::new(p.x + 102.0 + 12.0 * (1.0 - t), p.y + 54.0, 212.0, 20.0);
+            self.text(&media.artist, at, 14.0, NORMAL, LEFT, GREY, f.opacity * t)
+        })?;
+
+        let seen = f.opacity * f.paused;
+        if time_carried {
+            let t = self.grown(f);
+            let seen = seen * (1.0 + (GREY[3] - 1.0) * t);
+            self.carried(f.time, (small_time, 14.0), (corner, TIME), t, seen)?;
+        } else if f.paused > 0.0 {
+            let seen = seen * arrive(f.open, LAST.0, LAST.1);
+            let seen = seen * ease((f.width / p.w - 0.65) / 0.3);
+            let corner = slid(corner, (f.width - p.w) / 2.0);
+            self.text(f.time, corner, TIME, BOLD, LEFT, GREY, seen)?;
+        }
+        self.fitted(f, p, |f| self.player_controls(f, media, p))
     }
 
-    fn player_parts(&self, f: &Frame, media: &Media, title: &str, p: Rect) -> Result<()> {
+    fn player_controls(&self, f: &Frame, media: &Media, p: Rect) -> Result<()> {
         let part = |(start, end)| arrive(f.open, start, end);
-        if !self.carries(f, View::Media, View::Player) {
-            let at = player_title(p);
-            let t = part(TITLE);
-            let at = slid(at, 16.0 * (1.0 - t));
-            self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t)?;
-        }
         let t = part(SECOND);
-        let at = Rect::new(p.x + 102.0 + 16.0 * (1.0 - t), p.y + 54.0, 212.0, 20.0);
-        self.text(&media.artist, at, 14.0, NORMAL, LEFT, GREY, f.opacity * t)?;
-
         if media.duration > 0.0 {
             let bar = layout::progress_bar(p);
             let seeking = matches!(
@@ -1098,7 +1168,7 @@ impl Renderer {
             let h = (r.h * level * wave).clamp(width, r.h);
             let x = r.x + i as f32 * step;
             let bar = Rect::new(x, r.y + (r.h - h) / 2.0, width, h);
-            self.fill(bar, width / 2.0, tint, f.art_opacity)?;
+            self.fill(bar, width / 2.0, tint, f.art_opacity * (1.0 - f.paused))?;
         }
         Ok(())
     }

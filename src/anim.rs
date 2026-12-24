@@ -20,6 +20,10 @@ impl Spring {
         Self::new(value, 400.0, 40.0)
     }
 
+    pub fn quick(value: f32) -> Self {
+        Self::new(value, 900.0, 60.0)
+    }
+
     pub fn gentle(value: f32) -> Self {
         Self::new(value, 150.0, 24.0)
     }
