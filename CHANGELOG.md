@@ -11,20 +11,21 @@ Notable changes to this project. The format follows
 - Installer with a Start menu shortcut, optional startup with Windows, and an
   uninstaller. It closes a running copy before updating.
 - App icon.
-- Opening Spotify, YouTube, Netflix, Discord or Steam pours water into the island, in
-  its own colour, which
-  splashes to both sides, fills it and glows around the logo.
+- Opening Spotify, YouTube, Netflix, Discord or Steam pours water into the island,
+  in its own colour, which splashes to both sides, fills it and glows around the
+  logo.
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
-- Tabs in the open island, and a system page with CPU, RAM, GPU use,
-  temperature and fan, the heat of the board, free disk space, internet speed, battery time left and how long
-  the computer has been running.
+- Tabs in the open island, and a system page with CPU, RAM, GPU use, temperature and
+  fan, the heat of the board, free disk space, internet speed, battery time left and
+  how long the computer has been running.
 - A notice when the battery is fully charged.
 - Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
-  full, and when a download finishes. Click that one to see the file. Each can be turned off in the right-click menu.
+  full, and when a download finishes. Click that one to see the file. Each can be
+  turned off in the right-click menu.
 - Weather on the home page, once you choose a city in the right-click menu. It comes
-  from [Open-Meteo](https://open-meteo.com/), which only gets the place of that city.
-  Rain, snow and stars move behind the page when it is like that outside.
+  from [Open-Meteo](https://open-meteo.com/), which only gets the place of that
+  city. Rain, snow and stars move behind the page when it is like that outside.
 - Month calendar in the open island.
 - Timer. While it runs, a line along the bottom of the clock shows what is left.
 - The last five copied texts, one click away. They are only kept in memory, and what
@@ -44,8 +45,8 @@ Notable changes to this project. The format follows
 - Calls that ring in a Windows notification can be answered or declined from the
   island, for those who turn it on.
 - A glass look: see-through, with light along the edges.
-- Clock settings in the right-click menu: 12 or 24 hours, seconds, and
-  five clock styles.
+- Clock settings in the right-click menu: 12 or 24 hours, seconds, and five clock
+  styles.
 - Click the cover in the player to open the app that is playing.
 - When the song changes, the pill grows for a moment to show the new title, artist
   and cover.

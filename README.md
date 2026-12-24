@@ -13,13 +13,17 @@ small `.exe` that draws itself with native Windows APIs.
 
 | | |
 |---|---|
-| <img src="docs/clock.png" width="300" alt="Clock pill"> | **Clock**, with battery level on laptops |
+| <img src="docs/clock.png" width="300" alt="Clock pill"> | **Clock**, with five styles, seconds and battery level on laptops |
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
-| <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
-| <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
 | <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify, YouTube, Netflix, Discord and Steam** pour into the island when you open them |
+| <img src="docs/dashboard.png" width="300" alt="Home page with time, CPU, RAM, weather and a quote"> | **Home** with the date, CPU and RAM, the weather and a quote for the day |
+| <img src="docs/system.png" width="300" alt="System page"> | **System**: GPU, temperatures, disk space, internet speed, battery and running time |
+| <img src="docs/calendar.png" width="300" alt="Calendar page"> | **Calendar** |
+| <img src="docs/tools.png" width="300" alt="Timer and power buttons"> | **Timer**, and buttons to lock, sleep and restart |
+| <img src="docs/clipboard.png" width="300" alt="Copied texts"> | **Clipboard history**: the last five copied texts, only kept in memory |
+| <img src="docs/message.png" width="300" alt="A notification in the island"><br><img src="docs/call.png" width="300" alt="A call with answer and decline"> | **Notifications and calls** from other apps, if you turn them on |
+| <img src="docs/volume.png" width="300" alt="Volume pill"><br><img src="docs/charging.png" width="300" alt="Charging pill"><br><img src="docs/note.png" width="300" alt="Caps Lock notice"> | **Notices** for volume, charging, Caps Lock, finished downloads and more |
 | <img src="docs/update.png" width="300" alt="Pink pill that says Update available"> | **Updates** itself when you click |
-| <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
 
 It also hides itself while a full-screen app is in front, and clicks beside the
 island go through to the window behind it.
@@ -38,13 +42,13 @@ first time.
 
 ## Usage
 
-- **Hover** or **click** to expand. The tabs along the top switch between music, home,
-  system, the calendar, and a
-  timer with lock, sleep and restart, and the last few texts you copied.
+- **Hover** or **click** to expand. The tabs along the top switch between the pages.
 - **Click** the buttons to control playback, or the progress bar to seek.
 - **Click the cover** in the player to open the app the music comes from.
 - **Scroll** to change the volume, or drag the bar when it shows.
-- **Right-click** for the clock settings and to quit, or to put off an update.
+- **Right-click** for all settings, and to quit or put off an update. There you
+  choose your city for the weather, a glass look, moving colours on the edge, an
+  hourly chime, a small bar with CPU, GPU and heat in games, and which notices show.
 
 ## Build
 
@@ -77,11 +81,15 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/layout.rs` | Sizes and click areas |
 | `src/anim.rs` | Springs and easing |
 | `src/motion.rs` | How one view turns into the next |
-| `src/water.rs` | Water simulation for the Spotify and YouTube splash |
+| `src/water.rs` | Water simulation for the app splash |
 | `src/render.rs` | Direct2D drawing |
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
-| `src/apps.rs` | Notices when Spotify or YouTube opens |
+| `src/apps.rs` | Notices when Spotify, YouTube and others open |
+| `src/sensors.rs`, `src/gpu.rs` | Disks, internet speed, GPU and temperatures |
+| `src/inbox.rs`, `src/calls.rs` | Notifications and calls from other apps |
+| `src/weather.rs` | Weather from Open-Meteo |
+| `src/settings.rs`, `src/menu.rs` | Settings and the right-click menu |
 | `src/update.rs` | Finds and installs new versions |
 | `src/system.rs` | Clock, battery, CPU, RAM |
 | `installer/` | Installer script, its build and its test |
@@ -95,6 +103,11 @@ Run the tests with `cargo test`. After a visual change, update the pictures with
   page instead.
 - Shows on the primary monitor only.
 - The normal Windows volume popup still appears as well.
+- Notifications and calls also keep showing the usual Windows pop-up. Only calls that
+  ring in such a pop-up can be answered, and a running call has to be ended in its app.
+- The bar in games has no frame rate, because Windows only gives that to
+  administrators. It cannot show over exclusive full screen.
+- Glass is clear, not frosted.
 - YouTube is recognised by the title of the browser window, so only when its tab
   is the one in front.
 
@@ -108,4 +121,4 @@ and see [CHANGELOG.md](CHANGELOG.md) for what is new.
 [MIT](LICENSE)
 
 Mochipill is an independent project and is not affiliated with Apple,
-Spotify or YouTube. Their names and logos are trademarks of their owners.
+Spotify, YouTube, Netflix, Discord or Steam. Their names and logos are trademarks of their owners.

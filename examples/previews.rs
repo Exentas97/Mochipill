@@ -163,7 +163,11 @@ fn main() -> Result<()> {
         for _ in 0..120 {
             motion.step(1.0 / 60.0);
         }
-        renderer.draw(&motion.frame(&model, NOW, 0.7, "9:41 PM", "Friday, 25 December", None))?;
+        // pictures fade in, so the first one only starts that
+        for now in [NOW - 1.0, NOW] {
+            let date = "Friday, 20 November";
+            renderer.draw(&motion.frame(&model, now, 0.7, "9:41 PM", date, None))?;
+        }
         let file = folder.join(format!("{name}.png"));
         save(&wic, &renderer, layout::top(view) + height, &file)?;
         println!("{}", file.display());
