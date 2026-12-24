@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use island::layout;
-use island::model::{Art, Battery, Media, Model, Stats, View, Volume};
+use island::model::{Art, Battery, Media, Model, Service, Stats, View, Volume};
 use island::render::{Frame, Renderer};
 
 use windows::core::{Result, HSTRING};
@@ -20,6 +20,7 @@ use windows::Win32::System::Com::{
 };
 
 const DPI: u32 = 192;
+const NOW: f64 = 0.4;
 
 fn main() -> Result<()> {
     let folder = std::env::args().nth(1).unwrap_or_else(|| "docs".into());
@@ -68,10 +69,18 @@ fn main() -> Result<()> {
         ("volume", View::Volume, None),
         ("charging", View::Power, Some(charging)),
         ("low-battery", View::Power, Some(low)),
+        ("spotify", View::Connected, None),
+        ("youtube", View::Connected, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
     ] {
         model.battery = battery;
+        // Caught while the water is still rising.
+        match name {
+            "spotify" => model.announce(Service::Spotify, NOW - 0.85),
+            "youtube" => model.announce(Service::YouTube, NOW - 0.85),
+            _ => {}
+        }
         let (width, height) = layout::size(view, battery.is_some());
         renderer.draw(&Frame {
             model: &model,
@@ -86,7 +95,7 @@ fn main() -> Result<()> {
             } else {
                 0.0
             },
-            now: 0.4,
+            now: NOW,
             level: 0.7,
             time: "9:41 PM",
             date: "Friday, 25 December",

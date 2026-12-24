@@ -37,6 +37,7 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
         View::Media => (230.0, 38.0),
         View::Volume => (250.0, 38.0),
         View::Power => (196.0, 38.0),
+        View::Connected => (226.0, 38.0),
         View::Dashboard => (348.0, 106.0),
         View::Player => (372.0, 184.0),
     }
@@ -156,11 +157,12 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 6] = [
+    const ALL: [View; 7] = [
         View::Clock,
         View::Media,
         View::Volume,
         View::Power,
+        View::Connected,
         View::Dashboard,
         View::Player,
     ];

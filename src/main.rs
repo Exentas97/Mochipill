@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use island::anim::{RectSpring, Spring};
+use island::apps;
 use island::audio::{self, AudioState};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
@@ -215,11 +216,15 @@ impl App {
     }
 
     fn click(&mut self, now: f64) {
+        let Some(point) = self.pointer() else { return };
+        // The glow around the island also receives clicks.
+        if !self.pill().contains(point) {
+            return;
+        }
         if self.model.view() != View::Player {
             self.model.expand();
             return;
         }
-        let Some(point) = self.pointer() else { return };
         let Some(media) = self.model.media.as_mut() else {
             return;
         };
@@ -257,6 +262,7 @@ impl App {
             self.model.set_battery(battery, now);
             self.dirty = true;
         }
+        self.model.set_services(&apps::open_services(), now);
         // Sampled continuously so the number is ready when the island opens.
         self.model.stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
@@ -296,7 +302,7 @@ impl App {
         }
         let (w, h) = layout::size(view, self.model.battery.is_some());
         (self.width.target, self.height.target) = (w, h);
-        let mut moving = !self.cover.settled() || !self.bars.settled();
+        let mut moving = view == View::Connected || !self.cover.settled() || !self.bars.settled();
         self.cover.step(dt);
         self.bars.step(dt);
         let springs = [

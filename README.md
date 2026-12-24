@@ -17,6 +17,7 @@ small `.exe` that draws itself with native Windows APIs.
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
 | <img src="docs/volume.png" width="300" alt="Volume pill"> | **Volume** changes and mute |
 | <img src="docs/charging.png" width="300" alt="Charging pill"> | **Power** alerts for charging and low battery |
+| <img src="docs/spotify.png" width="300" alt="Spotify connected, with green water rising in the pill"> | **Spotify and YouTube** greet you with a splash when you open them |
 | <img src="docs/dashboard.png" width="300" alt="Dashboard"> | **Dashboard** with date, CPU and RAM |
 
 It also hides itself while a full-screen app is in front, and clicks beside the
@@ -73,6 +74,7 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/render.rs` | Direct2D drawing |
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
+| `src/apps.rs` | Notices when Spotify or YouTube opens |
 | `src/system.rs` | Clock, battery, CPU, RAM, startup |
 | `installer/` | Installer script, its build and its test |
 
@@ -83,6 +85,8 @@ Run the tests with `cargo test`. After a visual change, update the pictures with
 
 - Shows on the primary monitor only.
 - The normal Windows volume popup still appears as well.
+- YouTube is recognised by the title of the browser window, so only when its tab
+  is the one in front.
 
 ## Contributing
 
@@ -93,4 +97,5 @@ and see [CHANGELOG.md](CHANGELOG.md) for what is new.
 
 [MIT](LICENSE)
 
-Mochipill is an independent project and is not affiliated with Apple.
+Mochipill is an independent project and is not affiliated with Apple,
+Spotify or YouTube. Their names and logos are trademarks of their owners.

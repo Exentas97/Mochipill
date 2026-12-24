@@ -3,6 +3,8 @@
 //! Software rendering is deliberate: the picture is tiny, and skipping the GPU
 //! driver keeps memory use low.
 
+use std::mem::ManuallyDrop;
+
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{BOOL, RECT};
@@ -12,14 +14,16 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
-    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
-    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES, D2D1_BRUSH_PROPERTIES,
-    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE,
-    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
-    D2D1_GAMMA_2_2, D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry,
+    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+    D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
+    D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
+    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
+    D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
@@ -42,8 +46,9 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
+use crate::anim::{ease, water_glow, water_surface};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::model::{accent, track_time, Art, Media, Model, View};
+use crate::model::{accent, track_time, Art, Media, Model, Service, View};
 
 type Color = [f32; 4];
 
@@ -271,8 +276,10 @@ impl Renderer {
     fn draw_island(&self, f: &Frame) -> Result<()> {
         let pill = layout::pill(f.width, f.height);
         let radius = layout::corner_radius(pill.h);
+        self.halo(f, pill, radius)?;
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
+        self.water(f, pill, radius)?;
         unsafe {
             self.d2d_target
                 .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -283,6 +290,7 @@ impl Renderer {
             View::Media => self.media(f, p),
             View::Volume => self.volume(f, p),
             View::Power => self.power(f, p),
+            View::Connected => self.connected(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
         }
@@ -363,7 +371,7 @@ impl Renderer {
     }
 
     fn fade(&self, now: f64) -> f32 {
-        ease((now - self.cover_changed) / COVER_FADE)
+        ease(((now - self.cover_changed) / COVER_FADE) as f32)
     }
 
     /// The cover and the sound bars.
@@ -463,21 +471,7 @@ impl Renderer {
                 .into_iter()
                 .map(|(x, y)| point(x, y))
                 .collect();
-            unsafe {
-                let path = self.factory.CreatePathGeometry()?;
-                let sink = path.Open()?;
-                sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_HOLLOW);
-                sink.AddLines(&points[1..]);
-                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                sink.Close()?;
-                self.d2d_target.DrawGeometry(
-                    &path,
-                    &self.brush(color, opacity)?,
-                    width,
-                    &self.round,
-                );
-            }
-            Ok(())
+            self.line_through(&points, width, color, opacity)
         };
         stroke(1.8, 1.0, TRACK)?;
         // Many faint strokes, each a little narrower, read as one smooth glow.
@@ -485,6 +479,190 @@ impl Renderer {
             stroke(13.0 - i as f32 * 0.75, value, [r, g, b, 0.03])?;
         }
         stroke(2.2, value, tint)
+    }
+
+    fn line_through(
+        &self,
+        points: &[D2D_POINT_2F],
+        width: f32,
+        color: Color,
+        opacity: f32,
+    ) -> Result<()> {
+        unsafe {
+            let path = self.factory.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_HOLLOW);
+            sink.AddLines(&points[1..]);
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            sink.Close()?;
+            let brush = self.brush(color, opacity)?;
+            self.d2d_target
+                .DrawGeometry(&path, &brush, width, &self.round);
+        }
+        Ok(())
+    }
+
+    /// A service was opened: its logo and name, over the rising water.
+    fn connected(&self, f: &Frame, p: Rect) -> Result<()> {
+        let Some((service, t)) = f.model.connected(f.now) else {
+            return Ok(());
+        };
+        // Each part arrives a moment after the one before it.
+        let arrive = |delay: f32| ease((t - delay) / 0.45);
+        let logo = arrive(0.05);
+        let center = (p.x + 24.0, p.y + p.h / 2.0);
+        self.logo(service, center, 24.0 * (0.6 + 0.4 * logo), logo)?;
+
+        let name = arrive(0.18);
+        let at = Rect::new(p.x + 45.0 - 8.0 * (1.0 - name), p.y, 90.0, p.h);
+        self.text(service.name(), at, 13.5, BOLD, LEFT, WHITE, name)?;
+        let status = arrive(0.32);
+        let mut at = inset(p, 17.0);
+        at.x += 8.0 * (1.0 - status);
+        let tint = [1.0, 1.0, 1.0, 0.85];
+        self.text("Connected", at, 13.0, NORMAL, RIGHT, tint, status)
+    }
+
+    /// Simple white versions of the logos, drawn on a 24 by 24 grid. The mark
+    /// inside is dark, so it reads on black and on the coloured water.
+    fn logo(&self, service: Service, center: (f32, f32), size: f32, opacity: f32) -> Result<()> {
+        let scale = size / 24.0;
+        let at =
+            |x: f32, y: f32| point(center.0 + (x - 12.0) * scale, center.1 + (y - 12.0) * scale);
+        let [_, dark] = water_colors(service);
+        match service {
+            Service::Spotify => {
+                let corner = at(0.5, 0.5);
+                let disc = Rect::new(corner.x, corner.y, 23.0 * scale, 23.0 * scale);
+                self.fill(disc, disc.w / 2.0, WHITE, opacity)?;
+                // Start, control point and end of each curve, and its thickness.
+                for (a, b, c, width) in [
+                    ((5.3, 8.5), (12.6, 6.2), (18.9, 9.9), 2.2),
+                    ((5.9, 12.2), (12.3, 10.3), (17.6, 13.4), 1.9),
+                    ((6.4, 15.6), (11.9, 14.1), (16.3, 16.6), 1.6),
+                ] {
+                    let curve: Vec<_> = (0..=16)
+                        .map(|i| {
+                            let t = i as f32 / 16.0;
+                            let mix = |a: f32, b: f32, c: f32| {
+                                a * (1.0 - t) * (1.0 - t) + 2.0 * b * t * (1.0 - t) + c * t * t
+                            };
+                            at(mix(a.0, b.0, c.0), mix(a.1, b.1, c.1))
+                        })
+                        .collect();
+                    self.line_through(&curve, width * scale, dark, opacity)?;
+                }
+                Ok(())
+            }
+            Service::YouTube => {
+                let corner = at(0.5, 3.9);
+                let screen = Rect::new(corner.x, corner.y, 23.0 * scale, 16.2 * scale);
+                self.fill(screen, 4.8 * scale, WHITE, opacity)?;
+                let play = [at(10.1, 9.1), at(10.1, 14.9), at(15.1, 12.0)];
+                self.soft_polygon(&play, &self.brush(dark, opacity)?, 0.9 * scale)
+            }
+        }
+    }
+
+    /// The service being announced, while its water is on screen.
+    fn pouring(&self, f: &Frame) -> Option<(Service, f32)> {
+        f.model
+            .connected(f.now)
+            .filter(|_| f.view == View::Connected)
+    }
+
+    /// Light around the island while it is full of water.
+    fn halo(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        let Some((service, t)) = self.pouring(f) else {
+            return Ok(());
+        };
+        let strength = water_glow(t);
+        if strength == 0.0 {
+            return Ok(());
+        }
+        let [[r, g, b, _], _] = water_colors(service);
+        // Stays within the gap above the island, so the top is not cut off.
+        const STEPS: i32 = 18;
+        for i in 1..=STEPS {
+            let grow = i as f32 / STEPS as f32 * (layout::TOP - 0.5);
+            let ring = Rect::new(
+                pill.x - grow,
+                pill.y - grow,
+                pill.w + grow * 2.0,
+                pill.h + grow * 2.0,
+            );
+            let alpha = 0.075 * (1.0 - i as f32 / (STEPS + 1) as f32);
+            self.fill(ring, radius + grow, [r, g, b, alpha], strength)?;
+        }
+        Ok(())
+    }
+
+    /// Water in the colour of the service, rising until it fills the island.
+    fn water(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        const COLUMNS: usize = 60;
+        let Some((service, t)) = self.pouring(f) else {
+            return Ok(());
+        };
+        let [light, deep] = water_colors(service);
+        let surface = |phase: f32| -> Vec<D2D_POINT_2F> {
+            (0..=COLUMNS)
+                .map(|i| {
+                    let x = i as f32 / COLUMNS as f32;
+                    point(pill.x + pill.w * x, water_surface(pill, x, t, phase))
+                })
+                .collect()
+        };
+        let body = |surface: &[D2D_POINT_2F]| {
+            let floor = pill.y + pill.h + 20.0;
+            let mut points = surface.to_vec();
+            points.push(point(pill.x + pill.w, floor));
+            points.push(point(pill.x, floor));
+            self.polygon(&points)
+        };
+        let (back, front) = (surface(1.9), surface(0.0));
+        let glow = water_glow(t);
+        unsafe {
+            let shape = self
+                .factory
+                .CreateRoundedRectangleGeometry(&rounded(pill, radius))?;
+            let layer = D2D1_LAYER_PARAMETERS {
+                contentBounds: rect(pill),
+                geometricMask: ManuallyDrop::new(Some(shape.cast()?)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS_NONE,
+            };
+            let depth = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(0.0, pill.y),
+                endPoint: point(0.0, pill.y + pill.h),
+            };
+            let stop = |position: f32, tint: Color| D2D1_GRADIENT_STOP {
+                position,
+                color: color(tint, 1.0),
+            };
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[stop(0.0, light), stop(1.0, deep)],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let brush = self
+                .d2d_target
+                .CreateLinearGradientBrush(&depth, None, &stops)?;
+            let (behind, body) = (body(&back)?, body(&front)?);
+            let dim = self.brush(deep, 0.6)?;
+
+            self.d2d_target.PushLayer(&layer, None);
+            self.d2d_target.FillGeometry(&behind, &dim, None);
+            self.d2d_target.FillGeometry(&body, &brush, None);
+            // Light catching the surface, and the whole island as it glows.
+            let shine = self.line_through(&front, 1.2, WHITE, 0.45);
+            let bright = self.fill(pill, radius, light, glow * 0.22);
+            self.d2d_target.PopLayer();
+            drop(ManuallyDrop::into_inner(layer.geometricMask));
+            shine.and(bright)
+        }
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -586,18 +764,35 @@ impl Renderer {
             }
             _ => [at(7.0, 4.5), at(7.0, 17.5), at(17.5, 11.0)],
         };
+        self.soft_polygon(&triangle, &brush, 1.6 * scale)
+    }
+
+    /// A filled shape with corners rounded by a line of the given width.
+    fn soft_polygon(
+        &self,
+        points: &[D2D_POINT_2F],
+        brush: &ID2D1SolidColorBrush,
+        rounding: f32,
+    ) -> Result<()> {
+        let shape = self.polygon(points)?;
+        unsafe {
+            self.d2d_target.FillGeometry(&shape, brush, None);
+            self.d2d_target
+                .DrawGeometry(&shape, brush, rounding, &self.round);
+        }
+        Ok(())
+    }
+
+    fn polygon(&self, points: &[D2D_POINT_2F]) -> Result<ID2D1PathGeometry> {
         unsafe {
             let shape = self.factory.CreatePathGeometry()?;
             let sink = shape.Open()?;
-            sink.BeginFigure(triangle[0], D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLines(&triangle[1..]);
+            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddLines(&points[1..]);
             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
             sink.Close()?;
-            self.d2d_target.FillGeometry(&shape, &brush, None);
-            self.d2d_target
-                .DrawGeometry(&shape, &brush, 1.6 * scale, &self.round);
+            Ok(shape)
         }
-        Ok(())
     }
 
     /// Sound bars that follow the real output level.
@@ -921,10 +1116,13 @@ fn color([r, g, b, a]: Color, opacity: f32) -> D2D1_COLOR_F {
     }
 }
 
-/// Starts and ends gently. Takes and returns 0 to 1.
-fn ease(t: f64) -> f32 {
-    let t = t.clamp(0.0, 1.0) as f32;
-    t * t * (3.0 - 2.0 * t)
+/// Colour of the water near the surface and at the bottom. Dark enough for
+/// white text to stay readable.
+fn water_colors(service: Service) -> [Color; 2] {
+    match service {
+        Service::Spotify => [[0.11, 0.73, 0.33, 1.0], [0.02, 0.36, 0.16, 1.0]],
+        Service::YouTube => [[0.95, 0.09, 0.09, 1.0], [0.48, 0.0, 0.02, 1.0]],
+    }
 }
 
 fn point(x: f32, y: f32) -> D2D_POINT_2F {
@@ -950,17 +1148,4 @@ fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
 
 fn inset(r: Rect, dx: f32) -> Rect {
     Rect::new(r.x + dx, r.y, r.w - dx * 2.0, r.h)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ease_runs_from_zero_to_one() {
-        assert_eq!(ease(-1.0), 0.0);
-        assert_eq!(ease(0.5), 0.5);
-        assert_eq!(ease(2.0), 1.0);
-        assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
-    }
 }

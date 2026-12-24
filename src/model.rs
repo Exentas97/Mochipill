@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use crate::anim::POUR_LENGTH;
+
 /// Ignore the pointer until it has rested this long, so crossing the island
 /// on the way to a browser tab does not open it.
 const HOVER_IN: f64 = 0.12;
@@ -11,6 +13,10 @@ const HOVER_OUT: f64 = 0.25;
 const VOLUME_NOTICE: f64 = 1.6;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
+/// Changing tabs hides YouTube from us, so coming back to it soon is not news.
+const YOUTUBE_REST: f64 = 60.0;
+/// Spotify replaces its window while starting.
+const SPOTIFY_REST: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -20,6 +26,8 @@ pub enum View {
     Media,
     Volume,
     Power,
+    /// A service was just opened.
+    Connected,
     /// Expanded, nothing playing.
     Dashboard,
     /// Expanded, with media controls.
@@ -96,6 +104,31 @@ pub struct Stats {
     pub memory: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    Spotify,
+    YouTube,
+}
+
+impl Service {
+    pub const ALL: [Self; 2] = [Self::Spotify, Self::YouTube];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Spotify => "Spotify",
+            Self::YouTube => "YouTube",
+        }
+    }
+
+    /// How long it must have been closed before opening it is announced again.
+    fn rest(self) -> f64 {
+        match self {
+            Self::Spotify => SPOTIFY_REST,
+            Self::YouTube => YOUTUBE_REST,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Model {
     pub media: Option<Media>,
@@ -103,6 +136,11 @@ pub struct Model {
     pub battery: Option<Battery>,
     pub stats: Stats,
     notice: Option<(View, f64)>,
+    /// The service last announced, and when.
+    connected: Option<(Service, f64)>,
+    /// Since when each service has been closed, or `None` while it is open.
+    /// Empty before the first look.
+    closed: Option<[Option<f64>; 2]>,
     pointer_inside: bool,
     pointer_changed_at: f64,
     expanded: bool,
@@ -127,6 +165,40 @@ impl Model {
             }
         }
         self.battery = battery;
+    }
+
+    /// Takes the services that are open now, and announces new ones.
+    pub fn set_services(&mut self, open: &[Service], now: f64) {
+        let Some(mut closed) = self.closed else {
+            // Whatever is open at the first look was there before us.
+            let state = |service| (!open.contains(&service)).then_some(f64::NEG_INFINITY);
+            self.closed = Some(Service::ALL.map(state));
+            return;
+        };
+        for (service, closed) in Service::ALL.into_iter().zip(&mut closed) {
+            match *closed {
+                Some(since) if open.contains(&service) => {
+                    if now - since > service.rest() {
+                        self.announce(service, now);
+                    }
+                    *closed = None;
+                }
+                None if !open.contains(&service) => *closed = Some(now),
+                _ => {}
+            }
+        }
+        self.closed = Some(closed);
+    }
+
+    pub fn announce(&mut self, service: Service, now: f64) {
+        self.connected = Some((service, now));
+        self.notice = Some((View::Connected, now + f64::from(POUR_LENGTH)));
+    }
+
+    /// The service being announced, and for how many seconds it has been.
+    pub fn connected(&self, now: f64) -> Option<(Service, f32)> {
+        self.connected
+            .map(|(service, since)| (service, (now - since) as f32))
     }
 
     /// Keeps the island open wherever the pointer goes, while its menu is showing.
@@ -281,6 +353,33 @@ mod tests {
         m.tick(30.0);
         m.set_battery(battery(19, false), 31.0);
         assert_eq!(m.view(), View::Clock, "low battery is announced once");
+    }
+
+    #[test]
+    fn announces_services_when_they_open() {
+        use Service::{Spotify, YouTube};
+        let mut m = Model::default();
+        m.set_services(&[Spotify], 0.0);
+        assert_eq!(m.view(), View::Clock, "already open at the start");
+        m.set_services(&[Spotify, YouTube], 1.0);
+        assert_eq!(m.view(), View::Connected);
+        assert_eq!(m.connected(1.5), Some((YouTube, 0.5)));
+        m.tick(10.0);
+        assert_eq!(m.view(), View::Clock, "it goes away by itself");
+        m.set_services(&[Spotify], 11.0);
+        m.set_services(&[Spotify, YouTube], 30.0);
+        assert_eq!(m.view(), View::Clock, "only changed tabs");
+        m.set_services(&[], 31.0);
+        m.set_services(&[Spotify], 33.0);
+        assert_eq!(m.view(), View::Clock, "only replaced its window");
+        m.set_services(&[Spotify], 9000.0);
+        assert_eq!(m.view(), View::Clock, "the computer was asleep");
+        m.set_services(&[], 9001.0);
+        m.set_services(&[Spotify], 9010.0);
+        assert_eq!(m.connected(9010.0), Some((Spotify, 0.0)), "opened again");
+        m.tick(9020.0);
+        m.set_services(&[Spotify, YouTube], 9100.0);
+        assert_eq!(m.view(), View::Connected, "back after a while");
     }
 
     #[test]
