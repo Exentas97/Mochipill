@@ -8,6 +8,7 @@ use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::timer::Timer;
 use crate::water;
+use crate::weather::Weather;
 
 // seconds
 const HOVER_IN: f64 = 0.12;
@@ -326,6 +327,9 @@ pub struct Model {
     pub timer: Timer,
     // the timer just ended
     pub ring: bool,
+    weather: Option<Weather>,
+    // stays a little longer, to fade away
+    last_weather: Option<(Weather, String)>,
     pub asks_restart: bool,
     // newest first, and only ever kept in memory
     pub clips: Vec<String>,
@@ -486,6 +490,11 @@ impl Model {
             note: self.note_width.unwrap_or(layout::USUAL.note),
             rows: self.system_rows().len() as f32,
             clips: self.clips.len() as f32,
+            home: if self.weather.is_some() {
+                layout::WEATHER
+            } else {
+                0.0
+            },
         }
     }
 
@@ -626,6 +635,35 @@ impl Model {
         }
     }
 
+    pub fn set_weather(&mut self, weather: Option<Weather>) {
+        self.weather = weather;
+        if let (Some(weather), Some(place)) = (weather, &self.settings.place) {
+            self.last_weather = Some((weather, place.name.clone()));
+        }
+    }
+
+    pub fn has_weather(&self) -> bool {
+        self.weather.is_some()
+    }
+
+    pub fn weather(&self) -> Option<&(Weather, String)> {
+        self.last_weather.as_ref()
+    }
+
+    pub fn weather_text(&self) -> String {
+        let Some((weather, _)) = self.weather() else {
+            return String::new();
+        };
+        let degrees = if self.settings.fahrenheit {
+            weather.celsius * 1.8 + 32.0
+        } else {
+            weather.celsius
+        };
+        // no "-0"
+        let degrees = degrees.round() as i32;
+        format!("{degrees}\u{b0}  {}", weather.sky.name())
+    }
+
     pub fn copied(&mut self, text: Option<String>) {
         let Some(text) = text.filter(|_| self.settings.clipboard) else {
             self.clip = None;
@@ -716,6 +754,7 @@ pub fn accent(bgra: &[u8]) -> Option<[f32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::weather::{Place, Sky};
 
     fn volume(level: f32) -> Option<Volume> {
         Some(Volume {
@@ -1167,5 +1206,21 @@ mod tests {
         m.settings.clipboard = false;
         m.copied(Some("x".to_owned()));
         assert!(m.clips.is_empty() && !m.pages().contains(&View::Clipboard));
+    }
+
+    #[test]
+    fn weather_is_told_in_both_units() {
+        let mut m = Model::default();
+        assert_eq!(m.weather_text(), "");
+        m.settings.place = Some(Place::default());
+        m.set_weather(Some(Weather {
+            celsius: -0.4,
+            sky: Sky::Snow,
+            day: true,
+        }));
+        assert_eq!(m.weather_text(), "0\u{b0}  Snow");
+        m.settings.fahrenheit = true;
+        assert_eq!(m.weather_text(), "31\u{b0}  Snow");
+        assert!(m.room().home > 0.0);
     }
 }

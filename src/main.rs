@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 
+mod ask;
 mod menu;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+use std::sync::Mutex;
 
 use island::anim::{frame_time, Spring};
 use island::apps;
@@ -21,6 +23,7 @@ use island::sensors::Sensors;
 use island::settings::Settings;
 use island::system::{self, CpuMeter};
 use island::update::Updater;
+use island::weather::{Forecast, Place};
 
 use menu::{Action, Menu};
 
@@ -55,10 +58,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
+const WM_CITY: u32 = WM_APP + 8;
 const INSTALL_TIMEOUT: f64 = 60.0;
 
 const MENU_TIMER: usize = 1;
 const CLIPBOARD_TRIES: u32 = 10;
+static CHOSEN: Mutex<Option<Place>> = Mutex::new(None);
 const MENU_WAIT: u32 = 10;
 
 const IDLE_WAIT: u32 = 200;
@@ -73,6 +78,7 @@ enum Event {
     Released,
     Click,
     Copied,
+    CityChosen,
     Scroll(f32),
     DisplayChanged,
 }
@@ -91,6 +97,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_LBUTTONDOWN => Event::Press,
         WM_LBUTTONUP => Event::Click,
         WM_CLIPBOARDUPDATE => Event::Copied,
+        WM_CITY => Event::CityChosen,
         WM_MOUSEWHEEL => Event::Scroll(f32::from((wparam.0 >> 16) as i16) / 120.0),
         WM_DISPLAYCHANGE | WM_DPICHANGED => Event::DisplayChanged,
         WM_RBUTTONUP => {
@@ -152,6 +159,7 @@ struct App {
     cpu: CpuMeter,
     updater: Updater,
     sensors: Sensors,
+    forecast: Forecast,
     clipboard_tries: u32,
     downloads: Receiver<PathBuf>,
     update_seen: Option<[u32; 3]>,
@@ -179,6 +187,8 @@ impl App {
         let mut model = Model::default();
         model.battery = system::battery();
         model.settings = Settings::load();
+        let forecast = Forecast::start(wake);
+        forecast.follow(model.settings.place.clone());
         let motion = Motion::new(View::Clock, model.room());
         Ok(Self {
             hwnd,
@@ -190,6 +200,7 @@ impl App {
             cpu: CpuMeter::default(),
             updater: Updater::start(wake),
             sensors: Sensors::start(wake),
+            forecast,
             clipboard_tries: 0,
             downloads: downloads::watch(wake),
             update_seen: None,
@@ -225,6 +236,7 @@ impl App {
                 self.model.set_media(self.media.current(), now);
                 self.model.set_volume(self.audio.volume(), now);
                 self.model.stats.sensors = self.sensors.readings();
+                self.model.set_weather(self.forecast.now());
                 if let Some(file) = self.downloads.try_iter().last() {
                     self.model.downloaded(file, now);
                 }
@@ -239,6 +251,11 @@ impl App {
             Event::Press => self.press(now),
             Event::Released => self.motion.dragging = false,
             Event::Click => self.click(now),
+            Event::CityChosen => {
+                let mut settings = self.model.settings.clone();
+                settings.place = CHOSEN.lock().unwrap().take();
+                self.act(Action::Change(settings));
+            }
             Event::Copied => self.clipboard_tries = CLIPBOARD_TRIES,
             Event::Scroll(steps) => self.scroll(steps, now),
             Event::DisplayChanged => {
@@ -363,8 +380,24 @@ impl App {
                 self.next_slow_check = 0.0;
             }
             Action::UpdateLater => self.model.update = Update::None,
+            Action::ChooseCity => {
+                let window = self.hwnd.0 as isize;
+                // on its own thread, so the island keeps moving
+                std::thread::spawn(move || {
+                    if let Some(place) = ask::for_city() {
+                        *CHOSEN.lock().unwrap() = Some(place);
+                        unsafe {
+                            let window = HWND(window as *mut _);
+                            let _ = PostMessageW(window, WM_CITY, WPARAM(0), LPARAM(0));
+                        }
+                    }
+                });
+            }
             Action::Change(settings) => {
                 settings.save();
+                if settings.place != self.model.settings.place {
+                    self.forecast.follow(settings.place.clone());
+                }
                 self.model.settings = settings;
                 if !self.model.settings.clipboard {
                     self.model.forget_clips();

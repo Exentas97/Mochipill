@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::weather::Place;
+
 pub trait Choice: Copy + PartialEq + Sized + 'static {
     // the value, its name in the file and its name in the menu
     const ALL: &'static [(Self, &'static str, &'static str)];
@@ -65,6 +67,8 @@ pub struct Settings {
     pub tell_busy: bool,
     pub tell_downloads: bool,
     pub clipboard: bool,
+    pub place: Option<Place>,
+    pub fahrenheit: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +81,8 @@ impl Default for Settings {
             tell_busy: true,
             tell_downloads: true,
             clipboard: true,
+            place: None,
+            fahrenheit: false,
         }
     }
 }
@@ -90,6 +96,7 @@ fn read<T: Choice>(value: &str, into: &mut T) {
 impl Settings {
     fn parse(text: &str) -> Self {
         let mut s = Self::default();
+        let mut place = Place::default();
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             let value = value.trim();
             match key.trim() {
@@ -100,9 +107,14 @@ impl Settings {
                 "busy notices" => read(value, &mut s.tell_busy),
                 "download notices" => read(value, &mut s.tell_downloads),
                 "clipboard history" => read(value, &mut s.clipboard),
+                "fahrenheit" => read(value, &mut s.fahrenheit),
+                "city" => place.name = value.to_owned(),
+                "latitude" => place.latitude = value.parse().unwrap_or_default(),
+                "longitude" => place.longitude = value.parse().unwrap_or_default(),
                 _ => {}
             }
         }
+        s.place = Some(place).filter(|p| !p.name.is_empty());
         s
     }
 
@@ -116,6 +128,12 @@ impl Settings {
         line("busy notices", self.tell_busy.key());
         line("download notices", self.tell_downloads.key());
         line("clipboard history", self.clipboard.key());
+        line("fahrenheit", self.fahrenheit.key());
+        if let Some(place) = &self.place {
+            line("city", &place.name);
+            line("latitude", &place.latitude.to_string());
+            line("longitude", &place.longitude.to_string());
+        }
         text
     }
 
@@ -152,6 +170,12 @@ mod tests {
             tell_busy: false,
             tell_downloads: false,
             clipboard: false,
+            place: Some(Place {
+                name: "S\u{e3}o Paulo".to_owned(),
+                latitude: -23.5475,
+                longitude: -46.63611,
+            }),
+            fahrenheit: true,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());

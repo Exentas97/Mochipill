@@ -57,6 +57,7 @@ pub struct Motion {
     timer_set: Spring,
     ticking: Spring,
     asking: Spring,
+    weather: Spring,
     // the tick glides between rows, and they make way for a new one
     clip: Spring,
     clip_seen: Spring,
@@ -111,6 +112,7 @@ impl Motion {
             timer_set: Spring::smooth(0.0),
             ticking: Spring::smooth(0.0),
             asking: Spring::smooth(0.0),
+            weather: Spring::smooth(0.0),
             clip: Spring::fluid(0.0),
             clip_seen: Spring::smooth(0.0),
             clips_moved: Spring::fluid(0.0),
@@ -168,6 +170,10 @@ impl Motion {
         self.set_tab(model);
         self.set_timer(model, now);
         self.set_clips(model);
+        self.weather.target = on(model.has_weather());
+        if self.open == 0.0 {
+            self.weather.value = self.weather.target;
+        }
         self.month.target = model.month as f32;
         if self.open == 0.0 {
             self.month.value = self.month.target;
@@ -361,6 +367,7 @@ impl Motion {
             &mut self.timer_set,
             &mut self.ticking,
             &mut self.asking,
+            &mut self.weather,
             &mut self.clip,
             &mut self.clip_seen,
             &mut self.clips_moved,
@@ -425,6 +432,7 @@ impl Motion {
             timer_set: self.timer_set.value,
             ticking: self.ticking.value,
             asking: self.asking.value,
+            weather: self.weather.value,
             clip: self.clip.value,
             clip_seen: self.clip_seen.value,
             clips_moved: self.clips_moved.value,

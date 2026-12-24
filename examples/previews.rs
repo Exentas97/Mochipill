@@ -7,6 +7,7 @@ use island::model::{Art, Battery, Drive, Media, Model, Note, Service, Sign, Stat
 use island::motion::Motion;
 use island::render::Renderer;
 use island::sensors::Readings;
+use island::weather::{Place, Sky, Weather};
 
 use windows::core::{Result, HSTRING};
 use windows::Win32::Foundation::GENERIC_WRITE;
@@ -59,6 +60,15 @@ fn main() -> Result<()> {
     ] {
         model.copied(Some(text.to_owned()));
     }
+    model.settings.place = Some(Place {
+        name: "London".to_owned(),
+        ..Default::default()
+    });
+    model.set_weather(Some(Weather {
+        celsius: 13.6,
+        sky: Sky::Partly,
+        day: true,
+    }));
     model.stats = Stats {
         charge: 0.15,
         cpu: 0.23,

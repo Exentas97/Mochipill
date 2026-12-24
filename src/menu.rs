@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub enum Action {
     Quit,
     UpdateLater,
+    ChooseCity,
     Change(Settings),
 }
 
@@ -45,6 +46,19 @@ impl Menu {
         menu.switch(notices, "Finished downloads", settings, |s| {
             &mut s.tell_downloads
         })?;
+        let weather = menu.group("Weather")?;
+        let label = match &settings.place {
+            Some(place) => format!("Change city ({})...", place.name),
+            None => "Choose city...".to_owned(),
+        };
+        menu.item(weather, &label, false, Action::ChooseCity)?;
+        if settings.place.is_some() {
+            menu.switch(weather, "Fahrenheit", settings, |s| &mut s.fahrenheit)?;
+            menu.line(weather)?;
+            let mut without = settings.clone();
+            without.place = None;
+            menu.item(weather, "Turn off", false, Action::Change(without))?;
+        }
         menu.switch(main, "Clipboard history", settings, |s| &mut s.clipboard)?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;

@@ -12,6 +12,8 @@ pub struct Room {
     // how many rows the system page has
     pub rows: f32,
     pub clips: f32,
+    // extra height of the home page
+    pub home: f32,
 }
 
 pub const USUAL: Room = Room {
@@ -19,6 +21,7 @@ pub const USUAL: Room = Room {
     note: 180.0,
     rows: 6.0,
     clips: 5.0,
+    home: 0.0,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,7 +56,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Connected => (250.0, 60.0),
         View::Note => (room.note, 38.0),
         View::Update => (196.0, 38.0),
-        View::Dashboard => (348.0, 106.0 + STRIP),
+        View::Dashboard => (348.0, 106.0 + room.home + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
@@ -295,6 +298,9 @@ pub fn timer_buttons() -> [Rect; 6] {
         round(60.0),
     ]
 }
+
+// height of the weather on the home page
+pub const WEATHER: f32 = 34.0;
 
 pub const CLIP: f32 = 31.0;
 

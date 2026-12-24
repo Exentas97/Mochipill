@@ -54,12 +54,16 @@ use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::settings::ClockStyle;
 use crate::system;
 use crate::water::{self, Water};
+use crate::weather::{Sky, Weather};
 
 type Color = [f32; 4];
 
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
 const ORANGE: Color = [1.0, 0.62, 0.26, 1.0];
+const SUN: Color = [1.0, 0.80, 0.30, 1.0];
+const MOON: Color = [0.80, 0.85, 1.0, 1.0];
+const RAIN: Color = [0.52, 0.76, 1.0, 1.0];
 const GREY: Color = [1.0, 1.0, 1.0, 0.60];
 const TRACK: Color = [1.0, 1.0, 1.0, 0.18];
 const EDGE: Color = [1.0, 1.0, 1.0, 0.12];
@@ -145,6 +149,7 @@ pub struct Frame<'a> {
     pub ticking: f32,
     // before a restart
     pub asking: f32,
+    pub weather: f32,
     // row of the tick, how visible it is, and rows still on their way down
     pub clip: f32,
     pub clip_seen: f32,
@@ -202,7 +207,7 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
-    wording: [Wording; 9],
+    wording: [Wording; 10],
     now: f64,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
@@ -700,6 +705,7 @@ impl Renderer {
             note.map_or(String::new(), |n| n.text.clone()),
             note.map_or(String::new(), |n| glyph(n.sign).to_owned()),
             timer,
+            f.model.weather_text(),
         ];
         let clock = clock_face(f.model.settings.clock_style);
         for (i, (wording, text)) in self.wording.iter_mut().zip(words).enumerate() {
@@ -1259,7 +1265,88 @@ impl Renderer {
             let bar = Rect::new(row.x, row.y + 21.0, row.w, 4.0);
             self.meter(bar, value * part(LAST), WHITE, o)?;
         }
-        Ok(())
+        self.weather_row(f, p)
+    }
+
+    fn weather_row(&self, f: &Frame, p: Rect) -> Result<()> {
+        let Some((weather, place)) = f.model.weather() else {
+            return Ok(());
+        };
+        let t = arrive(f.open, THIRD.0, THIRD.1);
+        let o = f.opacity * t * f.weather;
+        let row = Rect::new(p.x + 24.0, p.y + 97.0 + 8.0 * (1.0 - t), p.w - 48.0, 22.0);
+        self.sky(*weather, (row.x + 11.0, row.y + 11.0), o)?;
+        let words = Rect::new(row.x + 32.0, row.y, 170.0, row.h);
+        let label = f.model.weather_text();
+        self.text(&label, words, 14.0, BOLD, LEFT, WHITE, o)?;
+        let city = Rect::new(row.x + row.w - 104.0, row.y, 104.0, row.h);
+        self.text(place, city, 13.0, NORMAL, RIGHT, GREY, o)
+    }
+
+    // about 22 wide, around the middle
+    fn sky(&self, weather: Weather, (x, y): (f32, f32), opacity: f32) -> Result<()> {
+        let dot = |x: f32, y: f32, radius: f32, tint: Color| {
+            let r = Rect::new(x - radius, y - radius, radius * 2.0, radius * 2.0);
+            self.fill(r, radius, tint, opacity)
+        };
+        let stroke = |from: (f32, f32), to: (f32, f32), tint: Color| {
+            let points = [point(from.0, from.1), point(to.0, to.1)];
+            self.line_through(&points, 1.6, tint, opacity)
+        };
+        let light = |x: f32, y: f32, radius: f32| -> Result<()> {
+            if !weather.day {
+                let r = Rect::new(x - 10.0, y - 10.0, 20.0, 20.0);
+                return self.icon(icon::SLEEP, r, radius * 3.0, MOON, opacity);
+            }
+            dot(x, y, radius, SUN)?;
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let at = |far: f32| (x + cos * far, y + sin * far);
+                stroke(at(radius + 2.2), at(radius + 4.2), SUN)?;
+            }
+            Ok(())
+        };
+        let cloud = |x: f32, y: f32, tint: Color| -> Result<()> {
+            dot(x - 4.6, y + 1.4, 3.8, tint)?;
+            dot(x + 0.4, y - 1.6, 5.2, tint)?;
+            dot(x + 5.4, y + 1.6, 3.6, tint)?;
+            self.fill(Rect::new(x - 4.6, y, 10.0, 5.2), 0.0, tint, opacity)
+        };
+        match weather.sky {
+            Sky::Clear => light(x, y, 4.6),
+            Sky::Partly => {
+                light(x + 3.5, y - 3.5, 3.6)?;
+                cloud(x - 1.5, y + 2.5, WHITE)
+            }
+            Sky::Cloudy => cloud(x, y, WHITE),
+            Sky::Fog => {
+                for (i, wide) in [7.0, 9.0, 6.0].into_iter().enumerate() {
+                    let y = y - 5.0 + 5.0 * i as f32;
+                    stroke((x - wide, y), (x + wide, y), WHITE)?;
+                }
+                Ok(())
+            }
+            Sky::Rain => {
+                cloud(x, y - 3.0, WHITE)?;
+                for x in [x - 4.5, x + 0.3, x + 5.1] {
+                    stroke((x, y + 5.0), (x - 1.8, y + 9.0), RAIN)?;
+                }
+                Ok(())
+            }
+            Sky::Snow => {
+                cloud(x, y - 3.0, WHITE)?;
+                for (x, y) in [(x - 4.5, y + 6.0), (x + 0.3, y + 8.6), (x + 5.1, y + 6.0)] {
+                    dot(x, y, 1.3, RAIN)?;
+                }
+                Ok(())
+            }
+            Sky::Thunder => {
+                cloud(x, y - 3.0, WHITE)?;
+                stroke((x + 1.6, y + 3.4), (x - 1.4, y + 6.8), SUN)?;
+                stroke((x - 1.4, y + 6.8), (x + 1.8, y + 6.8), SUN)?;
+                stroke((x + 1.8, y + 6.8), (x - 1.2, y + 10.4), SUN)
+            }
+        }
     }
 
     fn tabs(&self, f: &Frame, pill: Rect, opacity: f32) -> Result<()> {

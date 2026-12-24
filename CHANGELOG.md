@@ -20,6 +20,8 @@ Notable changes to this project. The format follows
 - A notice when the battery is fully charged.
 - Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
   full, and when a download finishes. Click that one to see the file. Each can be turned off in the right-click menu.
+- Weather on the home page, once you choose a city in the right-click menu. It comes
+  from [Open-Meteo](https://open-meteo.com/), which only gets the place of that city.
 - Month calendar in the open island.
 - Timer. While it runs, a line along the bottom of the clock shows what is left.
 - The last five copied texts, one click away. They are only kept in memory, and what
