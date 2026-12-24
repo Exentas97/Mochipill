@@ -54,6 +54,9 @@ impl Menu {
         menu.item(weather, &label, false, Action::ChooseCity)?;
         if settings.place.is_some() {
             menu.switch(weather, "Fahrenheit", settings, |s| &mut s.fahrenheit)?;
+            menu.switch(weather, "Rain, snow and stars", settings, |s| {
+                &mut s.effects
+            })?;
             menu.line(weather)?;
             let mut without = settings.clone();
             without.place = None;

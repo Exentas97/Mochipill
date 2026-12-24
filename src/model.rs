@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::calendar::Day;
 use crate::layout::{self, Rect, Room};
 use crate::power::Power;
+use crate::scene::Scene;
 use crate::sensors::Readings;
 use crate::settings::Settings;
 use crate::timer::Timer;
@@ -648,6 +649,11 @@ impl Model {
 
     pub fn weather(&self) -> Option<&(Weather, String)> {
         self.last_weather.as_ref()
+    }
+
+    pub fn scene(&self) -> Option<Scene> {
+        let weather = self.weather.filter(|_| self.settings.effects);
+        weather.and_then(Scene::of)
     }
 
     pub fn weather_text(&self) -> String {

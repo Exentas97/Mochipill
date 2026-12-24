@@ -490,7 +490,9 @@ impl App {
         self.sensors.look(self.motion.is_open() && self.visible);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
-        let busy = view == View::Connected || self.model.update == Update::Installing;
+        let busy = self.motion.scene_moves()
+            || view == View::Connected
+            || self.model.update == Update::Installing;
         let sliding = !self.shown.settled();
         self.shown.step(dt);
         let moving = busy || sliding || self.motion.moving();

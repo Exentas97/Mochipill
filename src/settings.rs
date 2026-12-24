@@ -69,6 +69,7 @@ pub struct Settings {
     pub clipboard: bool,
     pub place: Option<Place>,
     pub fahrenheit: bool,
+    pub effects: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +84,7 @@ impl Default for Settings {
             clipboard: true,
             place: None,
             fahrenheit: false,
+            effects: true,
         }
     }
 }
@@ -108,6 +110,7 @@ impl Settings {
                 "download notices" => read(value, &mut s.tell_downloads),
                 "clipboard history" => read(value, &mut s.clipboard),
                 "fahrenheit" => read(value, &mut s.fahrenheit),
+                "weather effects" => read(value, &mut s.effects),
                 "city" => place.name = value.to_owned(),
                 "latitude" => place.latitude = value.parse().unwrap_or_default(),
                 "longitude" => place.longitude = value.parse().unwrap_or_default(),
@@ -129,6 +132,7 @@ impl Settings {
         line("download notices", self.tell_downloads.key());
         line("clipboard history", self.clipboard.key());
         line("fahrenheit", self.fahrenheit.key());
+        line("weather effects", self.effects.key());
         if let Some(place) = &self.place {
             line("city", &place.name);
             line("latitude", &place.latitude.to_string());
@@ -176,6 +180,7 @@ mod tests {
                 longitude: -46.63611,
             }),
             fahrenheit: true,
+            effects: false,
         };
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(Settings::parse(""), Settings::default());

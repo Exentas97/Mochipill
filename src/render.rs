@@ -51,6 +51,7 @@ use crate::model::{
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
+use crate::scene::Scene;
 use crate::settings::ClockStyle;
 use crate::system;
 use crate::water::{self, Water};
@@ -150,6 +151,8 @@ pub struct Frame<'a> {
     // before a restart
     pub asking: f32,
     pub weather: f32,
+    pub scene: Option<Scene>,
+    pub scene_seen: f32,
     // row of the tick, how visible it is, and rows still on their way down
     pub clip: f32,
     pub clip_seen: f32,
@@ -394,7 +397,8 @@ impl Renderer {
             self.shift(0.0);
             drawn
         };
-        if f.leaving < 1.0 || (f.open > 0.0 && f.open < 1.0) {
+        let scenery = f.open > 0.0 && f.scene_seen > 0.0;
+        if f.leaving < 1.0 || (f.open > 0.0 && f.open < 1.0) || scenery {
             self.inside(pill, radius, draw)?;
         } else {
             unsafe {
@@ -1218,6 +1222,9 @@ impl Renderer {
     }
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
+        let height = f.height - layout::STRIP;
+        let place = Rect::new(p.center_x() - f.width / 2.0, p.y, f.width, height);
+        self.scenery(f, place)?;
         let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
         if self.carries(f, View::Clock, View::Dashboard) {
             let small = self.clock_time(f)?;
@@ -1227,6 +1234,30 @@ impl Renderer {
             })?;
         }
         self.fitted(f, p, |f| self.dashboard_parts(f, p))
+    }
+
+    fn scenery(&self, f: &Frame, place: Rect) -> Result<()> {
+        let Some(scene) = f.scene else { return Ok(()) };
+        let o = f.opacity * f.scene_seen * ease((f.open - 0.3) / 0.7);
+        if o <= 0.0 {
+            return Ok(());
+        }
+        // from the top of the pill, behind the tabs
+        let top = place.y - layout::STRIP;
+        let tall = place.h + layout::STRIP;
+        for speck in scene.specks(f.now) {
+            let (x, y) = (place.x + place.w * speck.x, top + tall * speck.y);
+            let o = o * speck.light;
+            if scene == Scene::Rain {
+                let points = [point(x, y), point(x - speck.size * 0.22, y + speck.size)];
+                self.line_through(&points, 1.0, RAIN, o)?;
+            } else {
+                let size = speck.size;
+                let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
+                self.fill(r, size, WHITE, o)?;
+            }
+        }
+        Ok(())
     }
 
     fn dashboard_parts(&self, f: &Frame, p: Rect) -> Result<()> {

@@ -2,6 +2,7 @@ use crate::anim::{ease, RectSpring, Spring};
 use crate::layout::{self, is_small, Control, Rect, Room};
 use crate::model::{Model, Stats, Update, View, SHARES};
 use crate::render::Frame;
+use crate::scene::Scene;
 
 const OPEN: f32 = 0.5;
 const CLOSE: f32 = 0.32;
@@ -58,6 +59,8 @@ pub struct Motion {
     ticking: Spring,
     asking: Spring,
     weather: Spring,
+    scene: Option<Scene>,
+    scene_seen: Spring,
     // the tick glides between rows, and they make way for a new one
     clip: Spring,
     clip_seen: Spring,
@@ -113,6 +116,8 @@ impl Motion {
             ticking: Spring::smooth(0.0),
             asking: Spring::smooth(0.0),
             weather: Spring::smooth(0.0),
+            scene: None,
+            scene_seen: Spring::gentle(0.0),
             clip: Spring::fluid(0.0),
             clip_seen: Spring::smooth(0.0),
             clips_moved: Spring::fluid(0.0),
@@ -170,6 +175,7 @@ impl Motion {
         self.set_tab(model);
         self.set_timer(model, now);
         self.set_clips(model);
+        self.set_scene(model.scene());
         self.weather.target = on(model.has_weather());
         if self.open == 0.0 {
             self.weather.value = self.weather.target;
@@ -214,6 +220,20 @@ impl Motion {
             self.title_since = now;
         }
         self.title_scroll.target = there_and_back(now - self.title_since, self.title_overflow);
+    }
+
+    // one fades out before the next comes in
+    fn set_scene(&mut self, scene: Option<Scene>) {
+        if self.scene != scene && self.scene_seen.value < 0.01 {
+            self.scene = scene;
+        }
+        let same = self.scene == scene && scene.is_some();
+        self.scene_seen.target = if same { 1.0 } else { 0.0 };
+    }
+
+    pub fn scene_moves(&self) -> bool {
+        let page = self.view == View::Dashboard;
+        page && self.scene.is_some() && self.scene_seen.value > 0.0
     }
 
     fn set_clips(&mut self, model: &Model) {
@@ -368,6 +388,7 @@ impl Motion {
             &mut self.ticking,
             &mut self.asking,
             &mut self.weather,
+            &mut self.scene_seen,
             &mut self.clip,
             &mut self.clip_seen,
             &mut self.clips_moved,
@@ -433,6 +454,8 @@ impl Motion {
             ticking: self.ticking.value,
             asking: self.asking.value,
             weather: self.weather.value,
+            scene: self.scene,
+            scene_seen: self.scene_seen.value,
             clip: self.clip.value,
             clip_seen: self.clip_seen.value,
             clips_moved: self.clips_moved.value,
@@ -642,5 +665,23 @@ mod tests {
         assert!((shown(&m) - 100.0).abs() < 0.5);
         m.follow(&model, 1.0, None);
         assert!(!m.moving(), "counting down needs no spring");
+    }
+
+    #[test]
+    fn scenes_fade_into_each_other() {
+        let mut m = Motion::new(View::Dashboard, layout::USUAL);
+        let mut seen = 0.0;
+        for scene in [Some(Scene::Rain), Some(Scene::Snow), None] {
+            for _ in 0..240 {
+                let was = m.scene;
+                m.set_scene(scene);
+                assert!(m.scene == was || m.scene_seen.value < 0.01);
+                m.step(1.0 / 60.0);
+                assert!((m.scene_seen.value - seen).abs() < 0.2);
+                seen = m.scene_seen.value;
+            }
+            assert_eq!(m.scene, scene);
+        }
+        assert!(!m.scene_moves());
     }
 }

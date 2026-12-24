@@ -22,6 +22,7 @@ Notable changes to this project. The format follows
   full, and when a download finishes. Click that one to see the file. Each can be turned off in the right-click menu.
 - Weather on the home page, once you choose a city in the right-click menu. It comes
   from [Open-Meteo](https://open-meteo.com/), which only gets the place of that city.
+  Rain, snow and stars move behind the page when it is like that outside.
 - Month calendar in the open island.
 - Timer. While it runs, a line along the bottom of the clock shows what is left.
 - The last five copied texts, one click away. They are only kept in memory, and what
