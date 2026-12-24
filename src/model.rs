@@ -112,14 +112,16 @@ pub struct Stats {
     pub sensors: Readings,
 }
 
-pub const SHARES: usize = 6;
+pub const SHARES: usize = 8;
 
 impl Stats {
     // everything that is drawn as a bar
     pub fn shares(&self) -> [f32; SHARES] {
         let [first, second] = self.sensors.drives.map(|d| d.map_or(0.0, |d| d.used));
         let [down, up] = self.sensors.network.map(speed_share);
-        [self.cpu, self.memory, first, second, down, up]
+        let gpu = self.sensors.gpu.unwrap_or(0.0);
+        let degrees = self.sensors.gpu_degrees.unwrap_or(0.0) / 100.0;
+        [self.cpu, self.memory, first, second, down, up, gpu, degrees]
     }
 }
 

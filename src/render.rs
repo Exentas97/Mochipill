@@ -1197,23 +1197,34 @@ impl Renderer {
 
     fn system(&self, f: &Frame, p: Rect) -> Result<()> {
         self.fitted(f, p, |f| {
-            let [cpu, memory, first, second, down, up] = f.stats;
+            let [cpu, memory, first, second, down, up, gpu, degrees] = f.stats;
             let percent = |share: f32| format!("{:.0}%", share * 100.0);
             let mut cells = vec![
                 (0, 0, false, "CPU".to_owned(), percent(cpu), cpu),
                 (0, 1, false, "RAM".to_owned(), percent(memory), memory),
             ];
-            let drives = f.model.stats.sensors.drives;
-            let alone = drives.iter().flatten().count() == 1;
-            for (i, (drive, used)) in drives.into_iter().zip([first, second]).enumerate() {
+            let sensors = f.model.stats.sensors;
+            let mut row = 1;
+            if sensors.gpu.is_some() {
+                let wide = sensors.gpu_degrees.is_none();
+                cells.push((row, 0, wide, "GPU".to_owned(), percent(gpu), gpu));
+                if !wide {
+                    let label = format!("{:.0}\u{b0}C", degrees * 100.0);
+                    cells.push((row, 1, false, "GPU heat".to_owned(), label, degrees));
+                }
+                row += 1;
+            }
+            let alone = sensors.drives.iter().flatten().count() == 1;
+            for (i, (drive, used)) in sensors.drives.into_iter().zip([first, second]).enumerate() {
                 if let Some(drive) = drive {
                     let free = format!("{} free", amount(drive.free));
-                    cells.push((1, i, alone, format!("{}:", drive.letter), free, used));
+                    cells.push((row, i, alone, format!("{}:", drive.letter), free, used));
                 }
             }
+            row += 1;
             cells.extend([
-                (2, 0, false, "Download".to_owned(), speed_text(down), down),
-                (2, 1, false, "Upload".to_owned(), speed_text(up), up),
+                (row, 0, false, "Download".to_owned(), speed_text(down), down),
+                (row, 1, false, "Upload".to_owned(), speed_text(up), up),
             ]);
             for (i, (row, column, wide, name, value, share)) in cells.into_iter().enumerate() {
                 let start = 0.1 + 0.07 * i as f32;

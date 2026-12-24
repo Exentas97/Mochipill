@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 236.0;
+pub const CANVAS_H: f32 = 240.0;
 pub const TOP: f32 = 10.0;
 // width of the clock pill with nothing but the time
 pub const CLOCK: f32 = 108.0;
@@ -227,7 +227,7 @@ pub fn tab_at(pill: Rect, count: usize, point: (f32, f32)) -> Option<usize> {
 }
 
 pub const ROW: f32 = 38.0;
-const SYSTEM_ROWS: f32 = 3.0;
+const SYSTEM_ROWS: f32 = 4.0;
 
 // a cell of the system page, or both of a row
 pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {

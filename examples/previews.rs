@@ -51,6 +51,8 @@ fn main() -> Result<()> {
         memory: 0.58,
         sensors: Readings {
             network: [2.4e6, 3.1e5],
+            gpu: Some(0.37),
+            gpu_degrees: Some(52.0),
             drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
                 let free = gb << 30;
                 Some(Drive { letter, used, free })
