@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use island::layout;
 use island::model::{Art, Battery, Media, Model, Service, Stats, View, Volume};
-use island::render::{Frame, Renderer};
+use island::motion::Motion;
+use island::render::Renderer;
 
 use windows::core::{Result, HSTRING};
 use windows::Win32::Foundation::GENERIC_WRITE;
@@ -77,29 +78,15 @@ fn main() -> Result<()> {
             "youtube" => model.announce(Service::YouTube, NOW - 2.2),
             _ => {}
         }
-        let (width, height) = layout::size(view, battery.is_some());
-        renderer.draw(&Frame {
-            model: &model,
-            view,
-            from: view,
-            top: layout::top(view),
-            width,
-            height,
-            opacity: 1.0,
-            leaving: 1.0,
-            cover: layout::cover(view).unwrap_or(layout::pill(0.0, 0.0, 0.0)),
-            bars: layout::bars(view).unwrap_or(layout::pill(0.0, 0.0, 0.0)),
-            art_opacity: if layout::cover(view).is_some() {
-                1.0
-            } else {
-                0.0
-            },
-            now: NOW,
-            level: 0.7,
-            time: "9:41 PM",
-            date: "Friday, 25 December",
-            pointer: None,
-        })?;
+        let (_, height) = layout::size(view, battery.is_some());
+        renderer.draw(&Motion::new(view, battery.is_some()).frame(
+            &model,
+            NOW,
+            0.7,
+            "9:41 PM",
+            "Friday, 25 December",
+            None,
+        ))?;
         let file = folder.join(format!("{name}.png"));
         save(&wic, &renderer, layout::top(view) + height, &file)?;
         println!("{}", file.display());

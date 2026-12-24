@@ -4,6 +4,7 @@ pub mod audio;
 pub mod layout;
 pub mod media;
 pub mod model;
+pub mod motion;
 pub mod render;
 pub mod system;
 pub mod update;

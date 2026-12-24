@@ -1,0 +1,255 @@
+use crate::anim::{RectSpring, Spring};
+use crate::layout::{self, is_small, Rect};
+use crate::model::{Model, View};
+use crate::render::Frame;
+
+const OPEN: f32 = 0.5;
+const CLOSE: f32 = 0.32;
+// how far open before the first part of the big view arrives
+pub const CLEARED: f32 = 0.2;
+
+pub struct Motion {
+    view: View,
+    from: View,
+    to: View,
+    big: View,
+    open: f32,
+    top: Spring,
+    width: Spring,
+    height: Spring,
+    opacity: Spring,
+    leaving: Spring,
+    cover: RectSpring,
+    bars: RectSpring,
+    art_opacity: Spring,
+    moving: bool,
+}
+
+impl Motion {
+    pub fn new(view: View, has_battery: bool) -> Self {
+        let (w, h) = layout::size(view, has_battery);
+        let art = layout::cover(view).zip(layout::bars(view));
+        let (cover, bars) = art.unwrap_or_else(|| layout::tucked_in(view, has_battery));
+        Self {
+            view,
+            from: view,
+            to: view,
+            big: view,
+            open: if is_small(view) { 0.0 } else { 1.0 },
+            top: Spring::fluid(layout::top(view)),
+            width: Spring::fluid(w),
+            height: Spring::fluid(h),
+            opacity: Spring::smooth(1.0),
+            leaving: Spring::gentle(1.0),
+            cover: RectSpring::new(cover),
+            bars: RectSpring::new(bars),
+            art_opacity: Spring::smooth(if art.is_some() { 1.0 } else { 0.0 }),
+            moving: false,
+        }
+    }
+
+    pub fn moving(&self) -> bool {
+        self.moving
+    }
+
+    pub fn pill(&self) -> Rect {
+        layout::pill(self.top.value, self.width.value, self.height.value)
+    }
+
+    pub fn aim(&mut self, view: View, has_battery: bool) {
+        if view != self.view {
+            self.change(view, has_battery);
+        }
+        (self.width.target, self.height.target) = layout::size(view, has_battery);
+        self.top.target = layout::top(view);
+    }
+
+    fn change(&mut self, view: View, has_battery: bool) {
+        let was = std::mem::replace(&mut self.view, view);
+        if layout::rolls(was, view) {
+            (self.from, self.to) = (was, view);
+            self.leaving.value = 0.0;
+            self.opacity.value = 1.0;
+        } else if is_small(view) {
+            (self.from, self.to) = (was, view);
+            self.leaving = Spring::gentle(1.0);
+            if is_small(was) {
+                self.opacity.value = 0.0;
+            }
+        }
+        if !is_small(view) {
+            if was == View::Connected {
+                self.open = 1.0;
+            } else if self.open > 0.0 && self.big != view {
+                self.open = CLEARED;
+                self.opacity.value = 0.0;
+            }
+            self.big = view;
+        }
+        self.place_artwork(was, view, has_battery);
+    }
+
+    fn place_artwork(&mut self, was: View, view: View, has_battery: bool) {
+        let Some((cover, bars)) = layout::cover(view).zip(layout::bars(view)) else {
+            self.art_opacity.target = 0.0;
+            if !is_small(was) && is_small(view) {
+                let (cover, bars) = layout::tucked_in(view, has_battery);
+                self.cover.aim(cover);
+                self.bars.aim(bars);
+            }
+            return;
+        };
+        if self.art_opacity.target == 0.0 {
+            self.art_opacity.target = 1.0;
+            if self.art_opacity.value < 0.01 {
+                let grows = is_small(was) && was != View::Connected && !is_small(view);
+                let (cover, bars) = if grows {
+                    layout::tucked_in(was, has_battery)
+                } else {
+                    (cover, bars)
+                };
+                self.cover = RectSpring::new(cover);
+                self.bars = RectSpring::new(bars);
+            }
+        }
+        self.cover.aim(cover);
+        self.bars.aim(bars);
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        self.moving = !self.cover.settled() || !self.bars.settled();
+        self.cover.step(dt);
+        self.bars.step(dt);
+        for spring in [
+            &mut self.top,
+            &mut self.width,
+            &mut self.height,
+            &mut self.opacity,
+            &mut self.leaving,
+            &mut self.art_opacity,
+        ] {
+            self.moving |= !spring.settled();
+            spring.step(dt);
+        }
+        let was = self.open;
+        self.open = if is_small(self.view) {
+            (was - dt.min(0.1) / CLOSE).max(0.0)
+        } else {
+            (was + dt.min(0.1) / OPEN).min(1.0)
+        };
+        self.moving |= self.open != was;
+    }
+
+    pub fn frame<'a>(
+        &self,
+        model: &'a Model,
+        now: f64,
+        level: f32,
+        time: &'a str,
+        date: &'a str,
+        pointer: Option<(f32, f32)>,
+    ) -> Frame<'a> {
+        Frame {
+            model,
+            view: self.view,
+            from: self.from,
+            to: self.to,
+            big: self.big,
+            open: self.open,
+            top: self.top.value,
+            width: self.width.value,
+            height: self.height.value,
+            opacity: self.opacity.value,
+            leaving: self.leaving.value,
+            cover: self.cover.rect(),
+            bars: self.bars.rect(),
+            art_opacity: self.art_opacity.value,
+            now,
+            level,
+            time,
+            date,
+            pointer,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: f32 = 1.0 / 60.0;
+
+    fn run(m: &mut Motion, view: View, frames: usize) {
+        for _ in 0..frames {
+            m.aim(view, false);
+            m.step(FRAME);
+        }
+    }
+
+    fn frames_to_rest(m: &mut Motion, view: View) -> usize {
+        for i in 0..240 {
+            run(m, view, 1);
+            if !m.moving() {
+                return i;
+            }
+        }
+        panic!("never settles on {view:?}");
+    }
+
+    #[test]
+    fn cover_grows_out_of_the_clock_and_goes_back() {
+        let mut m = Motion::new(View::Clock, false);
+        run(&mut m, View::Player, 1);
+        let start = m.cover.rect();
+        assert!(start.w < 25.0 && start.x > 140.0, "{start:?}");
+        frames_to_rest(&mut m, View::Player);
+        assert_eq!(Some(m.cover.rect()), layout::cover(View::Player));
+        assert_eq!(m.open, 1.0);
+        frames_to_rest(&mut m, View::Clock);
+        assert_eq!(m.cover.rect(), layout::tucked_in(View::Clock, false).0);
+        assert_eq!((m.open, m.art_opacity.value), (0.0, 0.0));
+    }
+
+    #[test]
+    fn turning_back_half_way_does_not_jump() {
+        for (small, big) in [
+            (View::Clock, View::Player),
+            (View::Media, View::Player),
+            (View::Clock, View::Dashboard),
+        ] {
+            let mut m = Motion::new(small, false);
+            for view in [big, small, big, small] {
+                let (open, cover, width) = (m.open, m.cover.rect(), m.width.value);
+                m.aim(view, false);
+                m.step(FRAME);
+                assert!((m.open - open).abs() < 0.06, "{small:?} {view:?}");
+                assert!(
+                    (m.cover.rect().x - cover.x).abs() < 12.0,
+                    "{small:?} {view:?}"
+                );
+                assert!((m.width.value - width).abs() < 30.0);
+                assert_eq!(m.opacity.value, 1.0);
+                run(&mut m, view, 8);
+            }
+        }
+    }
+
+    #[test]
+    fn everything_settles() {
+        use View::*;
+        let views = [
+            Clock, Media, Player, Clock, Player, Media, Dashboard, Player, Dashboard, Clock,
+            Connected, Player, Volume, Connected, Clock, Dashboard, Connected, Media, Update,
+            Clock,
+        ];
+        let mut m = Motion::new(Clock, false);
+        for view in views {
+            run(&mut m, view, 5);
+        }
+        for view in views {
+            frames_to_rest(&mut m, view);
+            assert_eq!(m.open, if is_small(view) { 0.0 } else { 1.0 });
+            assert_eq!((m.opacity.value, m.leaving.value), (1.0, 1.0), "{view:?}");
+        }
+    }
+}

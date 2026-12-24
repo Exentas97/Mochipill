@@ -41,9 +41,10 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
-use crate::anim::ease;
+use crate::anim::{arrive, ease};
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{accent, track_time, Art, Media, Model, Service, Update, View};
+use crate::motion::CLEARED;
 use crate::water::{self, Water};
 
 type Color = [f32; 4];
@@ -55,6 +56,12 @@ const TRACK: Color = [1.0, 1.0, 1.0, 0.18];
 const EDGE: Color = [1.0, 1.0, 1.0, 0.12];
 const GREEN: Color = [0.24, 0.86, 0.52, 1.0];
 const RED: Color = [1.0, 0.30, 0.27, 1.0];
+
+// share of the opening each part takes: start, end
+const TITLE: (f32, f32) = (CLEARED, 0.65);
+const SECOND: (f32, f32) = (0.3, 0.75);
+const THIRD: (f32, f32) = (0.4, 0.88);
+const LAST: (f32, f32) = (0.5, 1.0);
 
 const LEFT: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_LEADING;
 const CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -75,7 +82,12 @@ const DISPLAY_SIZE: f32 = 18.0;
 pub struct Frame<'a> {
     pub model: &'a Model,
     pub view: View,
+    // the last change between small pills
     pub from: View,
+    pub to: View,
+    // the last big view, and how far open it is
+    pub big: View,
+    pub open: f32,
     pub top: f32,
     pub width: f32,
     pub height: f32,
@@ -279,7 +291,7 @@ impl Renderer {
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
         let from = layout::target(f.from, f.model.battery.is_some());
-        let (old, new) = layout::roll(f.from, f.view, f.leaving);
+        let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
             self.hairline(pill, radius)?;
             self.water(0.0);
@@ -291,7 +303,7 @@ impl Renderer {
             self.shift(0.0);
             drawn
         };
-        if f.leaving < 1.0 {
+        if f.leaving < 1.0 || (f.open > 0.0 && f.open < 1.0) {
             self.inside(pill, radius, draw)?;
         } else {
             unsafe {
@@ -320,23 +332,51 @@ impl Renderer {
 
     fn contents(&self, f: &Frame, pill: Rect, old: f32, new: f32) -> Result<()> {
         let place = |view| layout::target(view, f.model.battery.is_some());
-        let (from, to) = (place(f.from), place(f.view));
-        if f.leaving < 1.0 {
-            self.shift(pill.y - from.y + old);
-            self.view(f, f.from, from)?;
-            if layout::cover(f.view).is_none() {
-                self.artwork(f)?;
-            }
-            self.shift(pill.y - to.y + new);
+        let (from, to, big) = (place(f.from), place(f.to), place(f.big));
+        let rolling = f.leaving < 1.0;
+        let into_big = rolling && !layout::is_small(f.to);
+        let shown = if into_big || f.open == 0.0 {
+            1.0
         } else {
-            self.shift(pill.y - to.y);
+            1.0 - ease(layout::grown(f.width, to, big) / 0.5)
+        };
+        if shown > 0.0 {
+            let small = Frame {
+                opacity: f.opacity * shown,
+                ..*f
+            };
+            if rolling {
+                self.shift(pill.y - from.y + old);
+                self.view(&small, f.from, from)?;
+            }
+            self.shift(pill.y - to.y + if rolling { new } else { 0.0 });
+            let middle = (to.center_x(), to.y + to.h / 2.0);
+            self.scaled(0.88 + 0.12 * shown, middle, || self.view(&small, f.to, to))?;
         }
-        self.view(f, f.view, to)?;
-        if f.leaving >= 1.0 || layout::cover(f.view).is_some() {
-            self.artwork(f)?;
-        }
+        let rest = || {
+            if f.open > 0.0 && !into_big {
+                self.shift(pill.y - big.y);
+                self.view(f, f.big, big)?;
+            }
+            self.shift(match () {
+                () if !rolling => pill.y - layout::TOP,
+                () if layout::cover(f.to).is_some() => pill.y - to.y + new,
+                () => pill.y - from.y + old,
+            });
+            let drawn = self.artwork(f);
+            self.shift(0.0);
+            drawn
+        };
         self.shift(0.0);
-        Ok(())
+        if f.view == View::Connected {
+            return self.inside(pill, layout::corner_radius(pill.h), rest);
+        }
+        rest()
+    }
+
+    // true while `small` hands its text over to `big`
+    fn carries(&self, f: &Frame, small: View, big: View) -> bool {
+        (f.to, f.big) == (small, big) && f.open > 0.0
     }
 
     fn view(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
@@ -358,6 +398,56 @@ impl Renderer {
             ..Matrix3x2::identity()
         };
         unsafe { self.d2d_target.SetTransform(&transform) };
+    }
+
+    fn scaled(
+        &self,
+        scale: f32,
+        (x, y): (f32, f32),
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let mut before = Matrix3x2::default();
+        unsafe { self.d2d_target.GetTransform(&mut before) };
+        let transform = Matrix3x2 {
+            M11: scale,
+            M22: scale,
+            M31: before.M31 + x * (1.0 - scale),
+            M32: before.M32 + y * (1.0 - scale),
+            ..Matrix3x2::identity()
+        };
+        unsafe { self.d2d_target.SetTransform(&transform) };
+        let drawn = draw();
+        unsafe { self.d2d_target.SetTransform(&before) };
+        drawn
+    }
+
+    // starts at `from` (left, middle, size) in the small pill and grows with it
+    fn carried(
+        &self,
+        f: &Frame,
+        text: &str,
+        from: (f32, f32, f32),
+        r: Rect,
+        size: f32,
+    ) -> Result<()> {
+        let place = |view| layout::target(view, f.model.battery.is_some());
+        let t = layout::grown(f.width, place(f.to), place(f.big)) * ease(f.open / 0.15);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let (x, middle) = (mix(from.0, r.x), mix(from.1, r.y + r.h / 2.0));
+        let at = Rect::new(x, middle - r.h / 2.0, r.w, r.h);
+        self.scaled(mix(from.2, size) / size, (x, middle), || {
+            self.text(text, at, size, BOLD, LEFT, WHITE, f.opacity)
+        })
+    }
+
+    // shrinks and fades with the pill, so its edge never cuts through anything
+    fn fitted(&self, f: &Frame, p: Rect, draw: impl FnOnce(&Frame) -> Result<()>) -> Result<()> {
+        let scale = (f.width / p.w).min(f.height / p.h).min(1.0);
+        let frame = Frame {
+            opacity: f.opacity * ease((scale - 0.45) / 0.35),
+            ..*f
+        };
+        self.scaled(scale, (p.center_x(), p.y), || draw(&frame))
     }
 
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
@@ -437,11 +527,13 @@ impl Renderer {
     }
 
     fn clock(&self, f: &Frame, p: Rect) -> Result<()> {
+        let carried = self.carries(f, View::Clock, View::Dashboard);
+        let time = if carried { "" } else { f.time };
         let Some(battery) = f.model.battery else {
-            return self.text(f.time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
+            return self.text(time, p, 14.0, BOLD, CENTER, WHITE, f.opacity);
         };
         let inner = inset(p, 17.0);
-        self.text(f.time, inner, 14.0, BOLD, LEFT, WHITE, f.opacity)?;
+        self.text(time, inner, 14.0, BOLD, LEFT, WHITE, f.opacity)?;
         let tint = match (battery.plugged_in, battery.is_low()) {
             (true, _) => GREEN,
             (_, true) => RED,
@@ -455,6 +547,9 @@ impl Renderer {
         let Some(media) = &f.model.media else {
             return Ok(());
         };
+        if self.carries(f, View::Media, View::Player) {
+            return Ok(());
+        }
         let title = Rect::new(p.x + 41.0, p.y, 144.0, p.h);
         self.text(&media.title, title, 13.5, BOLD, LEFT, WHITE, f.opacity)
     }
@@ -786,18 +881,45 @@ impl Renderer {
 
     fn dashboard(&self, f: &Frame, p: Rect) -> Result<()> {
         let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
-        self.text(f.time, time, 38.0, BOLD, LEFT, WHITE, f.opacity)?;
-        let date = Rect::new(p.x + 25.0, p.y + 66.0, 184.0, 20.0);
-        self.text(f.date, date, 14.0, NORMAL, LEFT, GREY, f.opacity)?;
+        if self.carries(f, View::Clock, View::Dashboard) {
+            let small = layout::target(View::Clock, f.model.battery.is_some());
+            let x = if f.model.battery.is_some() {
+                small.x + 17.0
+            } else {
+                small.center_x() - self.text_width(f.time, 14.0)? / 2.0
+            };
+            let from = (x, small.y + small.h / 2.0, 14.0);
+            self.carried(f, f.time, from, time, 38.0)?;
+        }
+        self.fitted(f, p, |f| self.dashboard_parts(f, p))
+    }
+
+    fn dashboard_parts(&self, f: &Frame, p: Rect) -> Result<()> {
+        let part = |(start, end)| arrive(f.open, start, end);
+        if !self.carries(f, View::Clock, View::Dashboard) {
+            let t = part(TITLE);
+            let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
+            let time = slid(time, 14.0 * (1.0 - t));
+            self.text(f.time, time, 38.0, BOLD, LEFT, WHITE, f.opacity * t)?;
+        }
+        let t = part(SECOND);
+        let date = Rect::new(p.x + 25.0, p.y + 66.0 - 8.0 * (1.0 - t), 184.0, 20.0);
+        self.text(f.date, date, 14.0, NORMAL, LEFT, GREY, f.opacity * t)?;
 
         let stats = f.model.stats;
-        for (name, value, y) in [("CPU", stats.cpu, 22.0), ("RAM", stats.memory, 58.0)] {
+        for (name, value, y, timing) in [
+            ("CPU", stats.cpu, 22.0, SECOND),
+            ("RAM", stats.memory, 58.0, THIRD),
+        ] {
+            let t = part(timing);
+            let o = f.opacity * t;
             let row = Rect::new(p.x + p.w - 128.0, p.y + y, 104.0, 16.0);
-            self.text(name, row, 13.0, NORMAL, LEFT, GREY, f.opacity)?;
+            let row = slid(row, 14.0 * (1.0 - t));
+            self.text(name, row, 13.0, NORMAL, LEFT, GREY, o)?;
             let label = format!("{:.0}%", value * 100.0);
-            self.text(&label, row, 13.0, BOLD, RIGHT, WHITE, f.opacity)?;
+            self.text(&label, row, 13.0, BOLD, RIGHT, WHITE, o)?;
             let bar = Rect::new(row.x, row.y + 21.0, row.w, 4.0);
-            self.meter(bar, value, WHITE, f.opacity)?;
+            self.meter(bar, value * part(LAST), WHITE, o)?;
         }
         Ok(())
     }
@@ -806,16 +928,31 @@ impl Renderer {
         let Some(media) = &f.model.media else {
             return Ok(());
         };
-        let o = f.opacity;
         let title = if media.title.is_empty() {
             "Unknown track"
         } else {
             &media.title
         };
         let at = Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0);
-        self.text(title, at, 18.0, BOLD, LEFT, WHITE, o)?;
-        let at = Rect::new(p.x + 102.0, p.y + 54.0, 212.0, 20.0);
-        self.text(&media.artist, at, 14.0, NORMAL, LEFT, GREY, o)?;
+        if self.carries(f, View::Media, View::Player) {
+            let small = layout::target(View::Media, false);
+            let from = (small.x + 41.0, small.y + small.h / 2.0, 13.5);
+            self.carried(f, title, from, at, 18.0)?;
+        }
+        self.fitted(f, p, |f| self.player_parts(f, media, title, p))
+    }
+
+    fn player_parts(&self, f: &Frame, media: &Media, title: &str, p: Rect) -> Result<()> {
+        let part = |(start, end)| arrive(f.open, start, end);
+        if !self.carries(f, View::Media, View::Player) {
+            let at = Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0);
+            let t = part(TITLE);
+            let at = slid(at, 16.0 * (1.0 - t));
+            self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t)?;
+        }
+        let t = part(SECOND);
+        let at = Rect::new(p.x + 102.0 + 16.0 * (1.0 - t), p.y + 54.0, 212.0, 20.0);
+        self.text(&media.artist, at, 14.0, NORMAL, LEFT, GREY, f.opacity * t)?;
 
         if media.duration > 0.0 {
             let bar = layout::progress_bar(p);
@@ -825,7 +962,9 @@ impl Renderer {
             );
             let grow = if seeking && media.can_seek { 2.0 } else { 0.0 };
             let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
-            self.meter(line, media.progress_at(f.now), WHITE, o)?;
+            let played = media.progress_at(f.now) * part(THIRD);
+            self.meter(line, played, WHITE, f.opacity * t)?;
+            let o = f.opacity * part(THIRD);
             let times = Rect::new(bar.x, p.y + 115.0, bar.w, 16.0);
             let position = track_time(media.position_at(f.now));
             self.text(&position, times, 12.0, NORMAL, LEFT, GREY, o)?;
@@ -834,10 +973,21 @@ impl Renderer {
         }
 
         for (control, r) in layout::buttons(p) {
-            if f.pointer.is_some_and(|point| r.contains(point)) {
-                self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o)?;
-            }
-            self.control(control, media.playing, r, o)?;
+            let t = part(if control == Control::PlayPause {
+                THIRD
+            } else {
+                LAST
+            });
+            let o = f.opacity * t;
+            // the outer two slide out from behind play
+            let r = slid(r, (p.center_x() - r.center_x()) * 0.35 * (1.0 - t));
+            let middle = (r.center_x(), r.y + r.h / 2.0);
+            self.scaled(0.6 + 0.4 * t, middle, || {
+                if f.pointer.is_some_and(|point| r.contains(point)) {
+                    self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o)?;
+                }
+                self.control(control, media.playing, r, o)
+            })?;
         }
         Ok(())
     }
@@ -1245,6 +1395,10 @@ fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
         radiusX: radius,
         radiusY: radius,
     }
+}
+
+fn slid(r: Rect, x: f32) -> Rect {
+    Rect { x: r.x + x, ..r }
 }
 
 fn inset(r: Rect, dx: f32) -> Rect {

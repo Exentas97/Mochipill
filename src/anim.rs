@@ -89,6 +89,12 @@ pub fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+// 0 before `start`, 1 after `end`, quick at first and soft at the end
+pub fn arrive(t: f32, start: f32, end: f32) -> f32 {
+    let left = 1.0 - ((t - start) / (end - start)).clamp(0.0, 1.0);
+    1.0 - left * left * left
+}
+
 // after an idle wait the clock has run on, but nothing was moving yet
 pub fn frame_time(elapsed: f32, was_moving: bool) -> f32 {
     if was_moving {
@@ -108,6 +114,13 @@ mod tests {
         assert_eq!(ease(0.5), 0.5);
         assert_eq!(ease(2.0), 1.0);
         assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
+    }
+
+    #[test]
+    fn arrive_waits_then_slows_down() {
+        assert_eq!(arrive(0.1, 0.2, 0.6), 0.0);
+        assert_eq!(arrive(0.7, 0.2, 0.6), 1.0);
+        assert!(arrive(0.4, 0.2, 0.6) > 0.8);
     }
 
     #[test]

@@ -107,6 +107,22 @@ pub fn bars(view: View) -> Option<Rect> {
     }
 }
 
+// 0 when the pill has the size of `small`, 1 when it has the size of `big`
+pub fn grown(width: f32, small: Rect, big: Rect) -> f32 {
+    ((width - small.w) / (big.w - small.w)).clamp(0.0, 1.0)
+}
+
+// where the cover and sound bars wait inside a small pill that does not show them
+pub fn tucked_in(view: View, has_battery: bool) -> (Rect, Rect) {
+    let (w, h) = size(view, has_battery);
+    let p = pill(TOP, w, h);
+    let middle = p.y + p.h / 2.0;
+    (
+        Rect::new(p.x + 7.0, middle - 10.0, 20.0, 20.0),
+        Rect::new(p.x + p.w - 29.0, middle - 7.0, 18.0, 14.0),
+    )
+}
+
 pub fn pill(top: f32, w: f32, h: f32) -> Rect {
     Rect::new((CANVAS_W - w) / 2.0, top, w, h)
 }

@@ -20,6 +20,8 @@ Notable changes to this project. The format follows
 
 - New look: pure black, with a soft glow in the colour of the album cover, larger
   artwork and controls, and calmer motion.
+- The player and dashboard open and close as one movement: the clock or song title
+  grows into place, the cover comes out of the pill, and the rest follows in turn.
 - The cover and sound bars glide from the small pill into the player.
 - Covers and their colours fade into each other when the song changes.
 - Charging and low battery show the charge as a line of light along the lower edge.

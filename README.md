@@ -71,7 +71,8 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/main.rs` | Window, input and main loop |
 | `src/model.rs` | What to show, and when |
 | `src/layout.rs` | Sizes and click areas |
-| `src/anim.rs` | Spring animation |
+| `src/anim.rs` | Springs and easing |
+| `src/motion.rs` | How one view turns into the next |
 | `src/water.rs` | Water simulation for the Spotify and YouTube splash |
 | `src/render.rs` | Direct2D drawing |
 | `src/media.rs` | Now playing and playback control |

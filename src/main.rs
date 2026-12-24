@@ -3,13 +3,14 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use island::anim::{frame_time, RectSpring, Spring};
+use island::anim::frame_time;
 use island::apps;
 use island::audio::{self, AudioState};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
-use island::render::{Frame, Renderer};
+use island::motion::Motion;
+use island::render::Renderer;
 use island::system::{self, CpuMeter};
 use island::update::Updater;
 
@@ -132,17 +133,7 @@ struct App {
     updater: Updater,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
-    top: Spring,
-    width: Spring,
-    height: Spring,
-    opacity: Spring,
-    leaving: Spring,
-    cover: RectSpring,
-    bars: RectSpring,
-    art_opacity: Spring,
-    shown: View,
-    from: View,
-    moving: bool,
+    motion: Motion,
     time: String,
     date: String,
     visible: bool,
@@ -159,7 +150,7 @@ impl App {
         };
         let mut model = Model::default();
         model.battery = system::battery();
-        let (w, h) = layout::size(View::Clock, model.battery.is_some());
+        let motion = Motion::new(View::Clock, model.battery.is_some());
         Ok(Self {
             hwnd,
             renderer: Renderer::new(place.dpi)?,
@@ -171,17 +162,7 @@ impl App {
             updater: Updater::start(wake),
             update_seen: None,
             install_started: 0.0,
-            top: Spring::fluid(layout::top(View::Clock)),
-            width: Spring::fluid(w),
-            height: Spring::fluid(h),
-            opacity: Spring::smooth(1.0),
-            leaving: Spring::gentle(1.0),
-            cover: RectSpring::new(layout::pill(0.0, 0.0, 0.0)),
-            bars: RectSpring::new(layout::pill(0.0, 0.0, 0.0)),
-            art_opacity: Spring::smooth(0.0),
-            shown: View::Clock,
-            from: View::Clock,
-            moving: false,
+            motion,
             time: String::new(),
             date: String::new(),
             visible: false,
@@ -199,10 +180,6 @@ impl App {
             (p.x - self.place.origin.x) as f32 * scale,
             (p.y - self.place.origin.y) as f32 * scale,
         ))
-    }
-
-    fn pill(&self) -> layout::Rect {
-        layout::pill(self.top.value, self.width.value, self.height.value)
     }
 
     fn handle(&mut self, event: Event) -> Result<()> {
@@ -231,7 +208,7 @@ impl App {
     fn click(&mut self, now: f64) {
         let Some(point) = self.pointer() else { return };
         // the glow catches clicks too
-        if !self.pill().contains(point) {
+        if !self.motion.pill().contains(point) {
             return;
         }
         if self.model.view() == View::Update {
@@ -306,48 +283,22 @@ impl App {
 
     fn tick(&mut self) -> Result<Option<u32>> {
         let now = system::now();
-        let dt = frame_time((now - self.last_frame) as f32, self.moving);
+        let dt = frame_time((now - self.last_frame) as f32, self.motion.moving());
         self.last_frame = now;
         if now >= self.next_slow_check {
             self.slow_checks(now);
         }
 
         let pointer = self.pointer().filter(|_| self.visible);
-        let inside = pointer.is_some_and(|p| self.pill().contains(p));
+        let inside = pointer.is_some_and(|p| self.motion.pill().contains(p));
         self.model.set_pointer(inside, now);
         self.model.tick(now);
 
         let view = self.model.view();
-        if view != self.shown {
-            self.from = std::mem::replace(&mut self.shown, view);
-            self.opacity.value = 0.0;
-            self.leaving = Spring::gentle(1.0);
-            if layout::rolls(self.from, view) {
-                self.opacity.value = 1.0;
-                self.leaving.value = 0.0;
-            }
-            self.place_artwork(view);
-        }
-        let (w, h) = layout::size(view, self.model.battery.is_some());
-        (self.width.target, self.height.target) = (w, h);
-        self.top.target = layout::top(view);
+        self.motion.aim(view, self.model.battery.is_some());
+        self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
-        let mut moving = busy || !self.cover.settled() || !self.bars.settled();
-        self.cover.step(dt);
-        self.bars.step(dt);
-        let springs = [
-            &mut self.top,
-            &mut self.width,
-            &mut self.height,
-            &mut self.opacity,
-            &mut self.leaving,
-            &mut self.art_opacity,
-        ];
-        for spring in springs {
-            moving |= !spring.settled();
-            spring.step(dt);
-        }
-        self.moving = moving;
+        let moving = busy || self.motion.moving();
 
         let bars = matches!(view, View::Media | View::Player) && self.model.is_playing();
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
@@ -364,39 +315,16 @@ impl App {
         })
     }
 
-    fn place_artwork(&mut self, view: View) {
-        let (Some(cover), Some(bars)) = (layout::cover(view), layout::bars(view)) else {
-            self.art_opacity.target = 0.0;
-            return;
-        };
-        if self.art_opacity.target == 0.0 {
-            self.cover = RectSpring::new(cover);
-            self.bars = RectSpring::new(bars);
-            self.art_opacity.target = 1.0;
-        }
-        self.cover.aim(cover);
-        self.bars.aim(bars);
-    }
-
     fn present(&mut self, pointer: Option<(f32, f32)>, now: f64) -> Result<()> {
-        self.renderer.draw(&Frame {
-            model: &self.model,
-            view: self.shown,
-            from: self.from,
-            top: self.top.value,
-            width: self.width.value,
-            height: self.height.value,
-            opacity: self.opacity.value,
-            leaving: self.leaving.value,
-            cover: self.cover.rect(),
-            bars: self.bars.rect(),
-            art_opacity: self.art_opacity.value,
+        let level = self.audio.peak();
+        self.renderer.draw(&self.motion.frame(
+            &self.model,
             now,
-            level: self.audio.peak(),
-            time: &self.time,
-            date: &self.date,
+            level,
+            &self.time,
+            &self.date,
             pointer,
-        })?;
+        ))?;
         let (cx, cy) = self.renderer.size();
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
