@@ -288,6 +288,11 @@ impl App {
                 media.playing = !media.playing;
                 Command::PlayPause
             }
+            Some(Control::Cover) => {
+                let (app, title) = (media.app.clone(), media.title.clone());
+                std::thread::spawn(move || apps::show(&app, &title));
+                return;
+            }
             Some(Control::Seek(fraction)) if media.can_seek && media.duration > 0.0 => {
                 media.position = f64::from(fraction) * media.duration;
                 media.sampled_at = now;

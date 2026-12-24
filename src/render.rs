@@ -73,6 +73,7 @@ mod icon {
     pub const VOLUME: &str = "\u{E767}";
     pub const MUTE: &str = "\u{E74F}";
     pub const MUSIC: &str = "\u{E8D6}";
+    pub const OPEN: &str = "\u{E8A7}";
     pub const DOWNLOAD: &str = "\u{E896}";
 }
 
@@ -105,7 +106,7 @@ pub struct Frame<'a> {
     pub behind: f32,
     pub muted: f32,
     pub installing: f32,
-    pub hover: [f32; 6],
+    pub hover: [f32; 7],
     // the big view that just made way for another
     pub last_big: View,
     pub swapped: f32,
@@ -594,7 +595,7 @@ impl Renderer {
     fn accent(&self, now: f64, fallback: [f32; 3]) -> [f32; 3] {
         let of = |cover: &Option<Cover>| cover.as_ref().and_then(|c| c.accent).unwrap_or(fallback);
         let new = of(&self.cover);
-        if !self.fading(now) {
+        if !self.new_cover(now) {
             return new;
         }
         let old = of(&self.old_cover);
@@ -603,8 +604,11 @@ impl Renderer {
     }
 
     pub fn fading(&self, now: f64) -> bool {
+        self.new_cover(now) || self.wording.iter().any(|w| now - w.since < WORDING_FADE)
+    }
+
+    fn new_cover(&self, now: f64) -> bool {
         now - self.cover_changed < COVER_FADE
-            || self.wording.iter().any(|w| now - w.since < WORDING_FADE)
     }
 
     fn update_wording(&mut self, f: &Frame) {
@@ -649,7 +653,7 @@ impl Renderer {
             return Ok(());
         };
         let radius = 7.0 + (f.cover.w - 24.0) * 8.0 / 42.0;
-        if self.fading(f.now) {
+        if self.new_cover(f.now) {
             let t = self.fade(f.now);
             let covers = self.cover.as_ref().is_some_and(|c| c.bitmap.is_some());
             let old = if covers { 1.0 } else { 1.0 - t };
@@ -658,6 +662,13 @@ impl Renderer {
         } else {
             self.cover(&self.cover, f.cover, radius, f.art_opacity)?;
         }
+        let hover = f.hover[Control::Cover.slot()] * f.art_opacity;
+        let shade = match self.cover.as_ref().and_then(|c| c.bitmap.as_ref()) {
+            Some(_) => [0.0, 0.0, 0.0, 0.5],
+            None => [0.13, 0.13, 0.13, 1.0],
+        };
+        self.fill(f.cover, radius, shade, hover)?;
+        self.icon(icon::OPEN, f.cover, f.cover.h * 0.32, WHITE, hover)?;
         self.bars(f, media)
     }
 
@@ -1379,7 +1390,7 @@ impl Renderer {
                 f64::NEG_INFINITY
             };
         }
-        if f.now - self.cover_changed >= COVER_FADE {
+        if !self.new_cover(f.now) {
             self.old_cover = None;
         }
     }

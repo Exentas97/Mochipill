@@ -39,6 +39,8 @@ pub struct Media {
     pub duration: f64,
     pub sampled_at: f64,
     pub can_seek: bool,
+    // the app user model id, or the name of the exe
+    pub app: String,
     pub art: Option<Arc<Art>>,
 }
 

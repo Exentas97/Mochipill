@@ -184,6 +184,7 @@ pub enum Control {
     Previous,
     PlayPause,
     Next,
+    Cover,
     Seek(f32),
 }
 
@@ -194,6 +195,7 @@ impl Control {
             Self::PlayPause => 1,
             Self::Next => 2,
             Self::Seek(_) => 3,
+            Self::Cover => 6,
         }
     }
 }
@@ -231,6 +233,9 @@ pub fn over_volume_bar(pill: Rect, point: (f32, f32)) -> bool {
 pub fn hit(pill: Rect, point: (f32, f32)) -> Option<Control> {
     if let Some((control, _)) = buttons(pill).into_iter().find(|(_, r)| r.contains(point)) {
         return Some(control);
+    }
+    if cover(View::Player).is_some_and(|r| r.contains(point)) {
+        return Some(Control::Cover);
     }
     let bar = progress_bar(pill);
     let target = Rect::new(bar.x, bar.y - 6.0, bar.w, bar.h + 12.0);
@@ -353,6 +358,7 @@ mod tests {
         for (control, r) in buttons(p) {
             assert_eq!(hit(p, (r.center_x(), r.y + r.h / 2.0)), Some(control));
         }
+        assert_eq!(hit(p, (p.x + 50.0, p.y + 50.0)), Some(Control::Cover));
         assert_eq!(hit(p, (p.x + 2.0, p.y + 2.0)), None);
     }
 

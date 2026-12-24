@@ -104,6 +104,7 @@ fn read(session: &Session, art: &mut ArtCache) -> Result<Media> {
         sampled_at: now() - age(updated),
         can_seek: playback.Controls()?.IsPlaybackPositionEnabled()?,
         art: art.get(&title, &artist, properties.Thumbnail().ok()),
+        app: session.SourceAppUserModelId()?.to_string(),
         title,
         artist,
     })

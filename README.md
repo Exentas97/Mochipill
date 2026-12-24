@@ -40,6 +40,7 @@ first time.
 
 - **Hover** or **click** to expand.
 - **Click** the buttons to control playback, or the progress bar to seek.
+- **Click the cover** in the player to open the app the music comes from.
 - **Scroll** to change the volume, or drag the bar when it shows.
 - **Right-click** to quit, or to put off an update.
 

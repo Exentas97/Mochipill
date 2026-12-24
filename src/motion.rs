@@ -45,8 +45,8 @@ pub struct Motion {
     behind: Spring,
     muted: Spring,
     installing: Spring,
-    // previous, play, next, seek, update, volume
-    hover: [Spring; 6],
+    // previous, play, next, seek, update, volume, cover
+    hover: [Spring; 7],
     last_big: View,
     swapped: Spring,
     played: f32,
@@ -85,7 +85,7 @@ impl Motion {
             behind: Spring::gentle(0.0),
             muted: Spring::smooth(0.0),
             installing: Spring::smooth(0.0),
-            hover: [Spring::smooth(0.0); 6],
+            hover: [Spring::smooth(0.0); 7],
             last_big: view,
             swapped: Spring::smooth(1.0),
             played: 0.0,

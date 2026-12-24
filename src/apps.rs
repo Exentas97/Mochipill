@@ -1,10 +1,13 @@
-use windows::core::PWSTR;
+use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
 };
 
 use crate::model::{Open, Service};
@@ -27,17 +30,7 @@ extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
 }
 
 fn service_of(window: HWND) -> Option<Open> {
-    let mut title = [0u16; 512];
-    let len = unsafe {
-        if !IsWindowVisible(window).as_bool() {
-            return None;
-        }
-        GetWindowTextW(window, &mut title).max(0) as usize
-    };
-    if len == 0 {
-        return None;
-    }
-    if let Some(home) = youtube(&String::from_utf16_lossy(&title[..len])) {
+    if let Some(home) = youtube(&title(window)?) {
         return Some(Open {
             service: Service::YouTube,
             home,
@@ -48,6 +41,60 @@ fn service_of(window: HWND) -> Option<Open> {
         service: Service::Spotify,
         home: true,
     })
+}
+
+fn title(window: HWND) -> Option<String> {
+    let mut title = [0u16; 512];
+    let len = unsafe {
+        if !IsWindowVisible(window).as_bool() {
+            return None;
+        }
+        GetWindowTextW(window, &mut title).max(0) as usize
+    };
+    (len > 0).then(|| String::from_utf16_lossy(&title[..len]))
+}
+
+// brings the player to the front, or starts it if it has no window
+pub fn show(app: &str, song: &str) {
+    let mut windows: Vec<HWND> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize)) };
+    let fits = |window: &HWND| {
+        let ours = program(*window).is_some_and(|p| belongs(&p, app));
+        let named = !song.is_empty() && title(*window).is_some_and(|t| t.contains(song));
+        u8::from(ours) * 2 + u8::from(named) * 3
+    };
+    // the first of equals is the one on top
+    let best = windows.iter().rev().max_by_key(|w| fits(w));
+    unsafe {
+        if let Some(&window) = best.filter(|w| fits(w) > 0) {
+            if IsIconic(window).as_bool() {
+                let _ = ShowWindow(window, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(window);
+            return;
+        }
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let place = HSTRING::from(format!("shell:AppsFolder\\{app}"));
+        let none = PCWSTR::null();
+        ShellExecuteW(None, w!("open"), &place, none, none, SW_SHOWNORMAL);
+    }
+}
+
+extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
+    let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
+    if title(window).is_some() {
+        found.push(window);
+    }
+    TRUE
+}
+
+// "Spotify.exe", "Chrome" or "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+fn belongs(program: &str, app: &str) -> bool {
+    let name = |s: &str| {
+        let s = s.rsplit(['\\', '!']).next().unwrap_or_default();
+        s.to_lowercase().trim_end_matches(".exe").to_owned()
+    };
+    !app.is_empty() && name(program) == name(app)
 }
 
 fn program(window: HWND) -> Option<String> {
@@ -162,5 +209,18 @@ mod tests {
     #[test]
     fn looking_at_real_windows_works() {
         assert!(open_services().len() <= 2);
+    }
+
+    #[test]
+    fn finds_the_program_behind_a_song() {
+        let spotify = r"C:\Users\me\AppData\Roaming\Spotify\Spotify.exe";
+        assert!(belongs(spotify, "Spotify.exe"));
+        assert!(belongs(
+            spotify,
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+        ));
+        assert!(belongs(r"C:\Chrome\chrome.exe", "Chrome"));
+        assert!(!belongs(spotify, "Chrome"));
+        assert!(!belongs(spotify, ""));
     }
 }
