@@ -308,9 +308,7 @@ impl App {
 
         let view = self.model.view();
         self.motion.aim(view, self.model.battery.is_some());
-        self.motion.set_paused(!self.model.is_playing());
-        let level = self.model.volume.map_or(0.0, |v| v.level);
-        self.motion.set_volume(level, self.model.volume_changed());
+        self.motion.follow(&self.model, now);
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
         let moving = busy || self.motion.moving();

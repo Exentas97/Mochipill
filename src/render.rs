@@ -99,6 +99,9 @@ pub struct Frame<'a> {
     pub paused: f32,
     pub volume: f32,
     pub volume_seen: f32,
+    // cpu and memory
+    pub stats: [f32; 2],
+    pub behind: f32,
     pub now: f64,
     pub level: f32,
     pub time: &'a str,
@@ -644,7 +647,7 @@ impl Renderer {
         let label = if volume.muted {
             "Mute".to_owned()
         } else {
-            volume.percent().to_string()
+            format!("{:.0}", f.volume * 100.0)
         };
         self.text(&label, inset(p, 17.0), 13.0, BOLD, RIGHT, tint, f.opacity)
     }
@@ -663,7 +666,7 @@ impl Renderer {
         };
         let silent = volume.muted || volume.percent() == 0;
         let glyph = if silent { icon::MUTE } else { icon::VOLUME };
-        let label = format!("{}%", volume.percent());
+        let label = format!("{:.0}%", f.volume * 100.0);
         // room for 100%, so the icon stays still
         let width = self.text_width("100%", 13.0)?;
         let x = if align == RIGHT {
@@ -1022,11 +1025,8 @@ impl Renderer {
         )?;
         self.volume_label(f, date, LEFT, f.opacity * t * f.volume_seen)?;
 
-        let stats = f.model.stats;
-        for (name, value, y, timing) in [
-            ("CPU", stats.cpu, 22.0, SECOND),
-            ("RAM", stats.memory, 58.0, THIRD),
-        ] {
+        let [cpu, memory] = f.stats;
+        for (name, value, y, timing) in [("CPU", cpu, 22.0, SECOND), ("RAM", memory, 58.0, THIRD)] {
             let t = part(timing);
             let o = f.opacity * t;
             let row = Rect::new(p.x + p.w - 128.0, p.y + y, 104.0, 16.0);
@@ -1102,11 +1102,12 @@ impl Renderer {
             );
             let grow = if seeking && media.can_seek { 2.0 } else { 0.0 };
             let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
-            let played = media.progress_at(f.now) * part(THIRD);
+            let shown = (media.progress_at(f.now) + f.behind).clamp(0.0, 1.0);
+            let played = shown * part(THIRD);
             self.meter(line, played, WHITE, f.opacity * t)?;
             let o = f.opacity * part(THIRD);
             let times = Rect::new(bar.x, p.y + 115.0, bar.w, 16.0);
-            let position = track_time(media.position_at(f.now));
+            let position = track_time(f64::from(shown) * media.duration);
             self.text(&position, times, 12.0, NORMAL, LEFT, GREY, o)?;
             let duration = track_time(media.duration);
             self.text(&duration, times, 12.0, NORMAL, RIGHT, GREY, o)?;

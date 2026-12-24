@@ -80,7 +80,7 @@ fn main() -> Result<()> {
         }
         let (_, height) = layout::size(view, battery.is_some());
         let mut motion = Motion::new(view, battery.is_some());
-        motion.set_volume(0.64, false);
+        motion.follow(&model, NOW);
         for _ in 0..120 {
             motion.step(1.0 / 60.0);
         }

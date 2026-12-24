@@ -25,6 +25,7 @@ Notable changes to this project. The format follows
   grows into place, the cover comes out of the pill, and the rest follows in turn.
 - While a song is paused, the player shows the time where the sound bars were. The
   clock glides there when the player opens.
+- Numbers count and bars glide to new values instead of jumping.
 - Long song titles fade out at the edge instead of ending in dots.
 - The cover and sound bars glide from the small pill into the player.
 - Covers and their colours fade into each other when the song changes.

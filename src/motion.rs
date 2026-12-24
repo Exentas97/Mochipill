@@ -1,6 +1,6 @@
 use crate::anim::{RectSpring, Spring};
 use crate::layout::{self, is_small, Rect};
-use crate::model::{Model, View};
+use crate::model::{Model, Stats, View};
 use crate::render::Frame;
 
 const OPEN: f32 = 0.5;
@@ -25,6 +25,11 @@ pub struct Motion {
     paused: Spring,
     volume: Spring,
     volume_seen: Spring,
+    // in percent
+    stats: [Spring; 2],
+    // how far the song bar still is from the real position
+    behind: Spring,
+    played: f32,
     moving: bool,
 }
 
@@ -50,6 +55,9 @@ impl Motion {
             paused: Spring::smooth(0.0),
             volume: Spring::smooth(0.0),
             volume_seen: Spring::smooth(0.0),
+            stats: [Spring::gentle(0.0); 2],
+            behind: Spring::gentle(0.0),
+            played: 0.0,
             moving: false,
         }
     }
@@ -68,6 +76,35 @@ impl Motion {
         }
         (self.width.target, self.height.target) = layout::size(view, has_battery);
         self.top.target = layout::top(view);
+    }
+
+    pub fn follow(&mut self, model: &Model, now: f64) {
+        self.set_paused(!model.is_playing());
+        let level = model.volume.map_or(0.0, |v| v.level);
+        self.set_volume(level, model.volume_changed());
+        self.set_stats(model.stats);
+        let played = model.media.as_ref().map_or(0.0, |m| m.progress_at(now));
+        self.set_played(played * 100.0);
+    }
+
+    fn set_stats(&mut self, stats: Stats) {
+        let hidden = self.open == 0.0;
+        for (spring, value) in self.stats.iter_mut().zip([stats.cpu, stats.memory]) {
+            spring.target = (value * 100.0).round();
+            if hidden {
+                spring.value = spring.target;
+            }
+        }
+    }
+
+    fn set_played(&mut self, played: f32) {
+        let jump = self.played - played;
+        self.played = played;
+        if self.open == 0.0 {
+            self.behind.value = 0.0;
+        } else if jump.abs() > 1.0 {
+            self.behind.value += jump;
+        }
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -145,7 +182,11 @@ impl Motion {
             &mut self.paused,
             &mut self.volume,
             &mut self.volume_seen,
-        ] {
+            &mut self.behind,
+        ]
+        .into_iter()
+        .chain(&mut self.stats)
+        {
             self.moving |= !spring.settled();
             spring.step(dt);
         }
@@ -188,6 +229,8 @@ impl Motion {
             paused: self.paused.value,
             volume: self.volume.value,
             volume_seen: self.volume_seen.value,
+            stats: self.stats.map(|s| s.value / 100.0),
+            behind: self.behind.value / 100.0,
             now,
             level,
             time,
@@ -284,5 +327,38 @@ mod tests {
             assert_eq!(m.open, if is_small(view) { 0.0 } else { 1.0 });
             assert_eq!((m.opacity.value, m.leaving.value), (1.0, 1.0), "{view:?}");
         }
+    }
+
+    #[test]
+    fn numbers_glide_to_new_readings() {
+        let mut model = Model::default();
+        let mut m = Motion::new(View::Dashboard, false);
+        let cpu = |m: &Motion| m.stats[0].value;
+        model.stats.cpu = 0.5;
+        m.follow(&model, 0.0);
+        m.step(1.0 / 60.0);
+        assert!(cpu(&m) > 0.0 && cpu(&m) < 10.0, "no jump: {}", cpu(&m));
+        for _ in 0..60 {
+            m.step(1.0 / 60.0);
+        }
+        assert_eq!(cpu(&m), 50.0);
+        assert!(!m.moving());
+    }
+
+    #[test]
+    fn seeking_glides_and_playing_does_not_lag() {
+        let mut m = Motion::new(View::Player, false);
+        m.set_played(10.0);
+        for _ in 0..90 {
+            m.step(1.0 / 60.0);
+        }
+        m.set_played(10.02);
+        assert_eq!(m.behind.value, 0.0);
+        m.set_played(80.0);
+        assert!((m.played + m.behind.value - 10.02).abs() < 0.01);
+        for _ in 0..90 {
+            m.step(1.0 / 60.0);
+        }
+        assert_eq!(m.behind.value, 0.0);
     }
 }
