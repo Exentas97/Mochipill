@@ -78,8 +78,9 @@ fn main() -> Result<()> {
             "youtube" => model.announce(Service::YouTube, NOW - 2.2),
             _ => {}
         }
-        let (_, height) = layout::size(view, battery.is_some());
-        let mut motion = Motion::new(view, battery.is_some());
+        let clock = model.clock_width();
+        let (_, height) = layout::size(view, clock);
+        let mut motion = Motion::new(view, clock);
         motion.follow(&model, NOW, None);
         for _ in 0..120 {
             motion.step(1.0 / 60.0);

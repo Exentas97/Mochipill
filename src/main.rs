@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+mod menu;
+
 use std::cell::RefCell;
 
 use island::anim::{frame_time, Spring};
@@ -10,8 +12,11 @@ use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
 use island::motion::Motion;
 use island::render::Renderer;
+use island::settings::Settings;
 use island::system::{self, CpuMeter};
 use island::update::Updater;
+
+use menu::{Action, Menu};
 
 use windows::core::{w, Result};
 use windows::Win32::Foundation::{
@@ -31,22 +36,18 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, KillTimer, LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
-    TranslateMessage, UpdateLayeredWindow, IDC_ARROW, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT,
-    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-    ULW_ALPHA, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP,
-    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, KillTimer, LoadCursorW,
+    MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
+    SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow, IDC_ARROW,
+    MSG, PM_REMOVE, QS_ALLINPUT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP,
+    WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const WM_WAKE: u32 = WM_APP + 1;
 const INSTALL_TIMEOUT: f64 = 60.0;
 
-const MENU_QUIT: usize = 1;
-const MENU_LATER: usize = 2;
 const MENU_TIMER: usize = 1;
 const MENU_WAIT: u32 = 10;
 
@@ -150,6 +151,7 @@ struct App {
     dirty: bool,
     last_frame: f64,
     next_slow_check: f64,
+    next_clock: f64,
 }
 
 impl App {
@@ -160,7 +162,8 @@ impl App {
         };
         let mut model = Model::default();
         model.battery = system::battery();
-        let motion = Motion::new(View::Clock, model.battery.is_some());
+        model.settings = Settings::load();
+        let motion = Motion::new(View::Clock, model.clock_width());
         Ok(Self {
             hwnd,
             renderer: Renderer::new(place.dpi)?,
@@ -181,6 +184,7 @@ impl App {
             dirty: true,
             last_frame: system::now(),
             next_slow_check: 0.0,
+            next_clock: 0.0,
         })
     }
 
@@ -233,7 +237,7 @@ impl App {
 
     fn press(&mut self, now: f64) {
         let Some(point) = self.pointer() else { return };
-        let pill = layout::target(View::Volume, false);
+        let pill = layout::target(View::Volume, layout::CLOCK);
         if self.motion.shows(View::Volume) && layout::over_volume_bar(pill, point) {
             self.motion.dragging = true;
             unsafe { SetCapture(self.hwnd) };
@@ -243,7 +247,7 @@ impl App {
 
     fn drag(&mut self, now: f64) {
         let Some((x, _)) = self.pointer() else { return };
-        let level = layout::volume_at(layout::target(View::Volume, false), x);
+        let level = layout::volume_at(layout::target(View::Volume, layout::CLOCK), x);
         if let Some(volume) = self.model.change_volume(level, now) {
             self.audio.set_volume(volume);
         }
@@ -279,7 +283,7 @@ impl App {
         let Some(media) = self.model.media.as_mut() else {
             return;
         };
-        let command = match layout::hit(layout::target(View::Player, false), point) {
+        let command = match layout::hit(layout::target(View::Player, layout::CLOCK), point) {
             Some(Control::Previous) => Command::Previous,
             Some(Control::Next) => Command::Next,
             Some(Control::PlayPause) => {
@@ -303,14 +307,35 @@ impl App {
         self.media.send(command);
     }
 
-    fn slow_checks(&mut self, now: f64) {
-        self.next_slow_check = now + 1.0;
-        let time = system::time_text();
+    fn act(&mut self, action: Action) {
+        self.dirty = true;
+        match action {
+            Action::Quit => {
+                self.quitting = true;
+                self.next_slow_check = 0.0;
+            }
+            Action::UpdateLater => self.model.update = Update::None,
+            Action::Change(settings) => {
+                settings.save();
+                self.model.settings = settings;
+                self.next_clock = 0.0;
+            }
+        }
+    }
+
+    fn check_clock(&mut self, now: f64) {
+        self.next_clock = now + system::next_second();
+        let settings = &self.model.settings;
+        let time = system::time_text(settings.hours, settings.seconds);
         if time != self.time {
             self.time = time;
             self.date = system::date_text();
             self.dirty = true;
         }
+    }
+
+    fn slow_checks(&mut self, now: f64) {
+        self.next_slow_check = now + 1.0;
         let battery = system::battery();
         if battery != self.model.battery {
             self.model.set_battery(battery, now);
@@ -348,6 +373,9 @@ impl App {
         let was_moving = self.motion.moving() || !self.shown.settled();
         let dt = frame_time((now - self.last_frame) as f32, was_moving);
         self.last_frame = now;
+        if now >= self.next_clock {
+            self.check_clock(now);
+        }
         if now >= self.next_slow_check {
             self.slow_checks(now);
         }
@@ -358,7 +386,7 @@ impl App {
         self.model.tick(now);
 
         let view = self.model.view();
-        self.motion.aim(view, self.model.battery.is_some());
+        self.motion.aim(view, self.model.clock_width());
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = view == View::Connected || self.model.update == Update::Installing;
@@ -381,12 +409,13 @@ impl App {
                 unsafe { PostQuitMessage(0) };
             }
         }
+        let next_clock = ((self.next_clock - now).max(0.0) * 1000.0) as u32 + 1;
         Ok(match () {
             () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
             () if bars => Some(BARS_WAIT),
             () if live => Some(POINTER_WAIT),
-            () => Some(IDLE_WAIT),
+            () => Some(IDLE_WAIT.min(next_clock)),
         })
     }
 
@@ -450,40 +479,23 @@ fn hold_open(held: bool) {
 }
 
 fn show_menu(hwnd: HWND) {
-    let update = with_app(|app| app.model.update == Update::Ready).unwrap_or(false);
-    let chosen = unsafe {
-        let Ok(menu) = CreatePopupMenu() else { return };
-        if update {
-            let _ = AppendMenuW(menu, MF_STRING, MENU_LATER, w!("Update later"));
-        }
-        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
-        let mut p = POINT::default();
-        let _ = GetCursorPos(&mut p);
+    let menu = with_app(|app| {
+        let update = app.model.update == Update::Ready;
+        Menu::new(&app.model.settings, update).ok()
+    });
+    let Some(menu) = menu.flatten() else { return };
+    let action = unsafe {
         let _ = SetForegroundWindow(hwnd);
         hold_open(true);
         SetTimer(hwnd, MENU_TIMER, MENU_WAIT, None);
-        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_CENTERALIGN;
-        let chosen = TrackPopupMenu(menu, flags, p.x, p.y, 0, hwnd, None);
+        let action = menu.ask(hwnd);
         let _ = KillTimer(hwnd, MENU_TIMER);
         hold_open(false);
         let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-        chosen.0 as usize
+        action
     };
-    match chosen {
-        MENU_LATER => {
-            with_app(|app| {
-                app.model.update = Update::None;
-                app.dirty = true;
-            });
-        }
-        MENU_QUIT => {
-            with_app(|app| {
-                app.quitting = true;
-                app.next_slow_check = 0.0;
-            });
-        }
-        _ => {}
+    if let Some(action) = action {
+        with_app(|app| app.act(action));
     }
 }
 

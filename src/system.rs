@@ -4,37 +4,50 @@ use std::time::Instant;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{FILETIME, HWND, RECT};
 use windows::Win32::Globalization::{
-    GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_NOSECONDS,
+    GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::SystemInformation::{
+    GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
 
 use crate::model::Battery;
+use crate::settings::Hours;
 
 pub fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-pub fn time_text() -> String {
+pub fn time_text(hours: Hours, seconds: bool) -> String {
     let mut buffer = [0u16; 64];
-    let len = unsafe {
-        GetTimeFormatEx(
-            PCWSTR::null(),
-            TIME_NOSECONDS,
-            None,
-            PCWSTR::null(),
-            Some(&mut buffer),
-        )
+    let form = match (hours, seconds) {
+        (Hours::Windows, _) => PCWSTR::null(),
+        (Hours::Twelve, false) => w!("h:mm tt"),
+        (Hours::Twelve, true) => w!("h:mm:ss tt"),
+        (Hours::TwentyFour, false) => w!("HH:mm"),
+        (Hours::TwentyFour, true) => w!("HH:mm:ss"),
     };
+    let flags = if form.is_null() && !seconds {
+        TIME_NOSECONDS
+    } else {
+        TIME_FORMAT_FLAGS(0)
+    };
+    let len = unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, form, Some(&mut buffer)) };
     from_wide(&buffer, len)
+}
+
+// until the clock shows its next second
+pub fn next_second() -> f64 {
+    let time = unsafe { GetLocalTime() };
+    f64::from(1000 - time.wMilliseconds.min(999)) / 1000.0
 }
 
 pub fn date_text() -> String {
@@ -175,10 +188,20 @@ mod tests {
 
     #[test]
     fn windows_calls_return_sane_values() {
-        assert!(!time_text().is_empty());
+        assert!(!time_text(Hours::Windows, false).is_empty());
         assert!(!date_text().is_empty());
         let memory = memory_load();
         assert!(memory > 0.0 && memory <= 1.0);
         assert!(CpuMeter::default().sample().is_some());
+    }
+
+    #[test]
+    fn time_follows_the_settings() {
+        let colons = |text: String| text.matches(':').count();
+        assert_eq!(time_text(Hours::TwentyFour, false).len(), 5);
+        assert_eq!(time_text(Hours::TwentyFour, true).len(), 8);
+        assert_eq!(colons(time_text(Hours::Twelve, true)), 2);
+        assert_eq!(colons(time_text(Hours::Twelve, false)), 1);
+        assert!((0.0..=1.0).contains(&next_second()));
     }
 }

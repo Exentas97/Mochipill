@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::layout;
+use crate::settings::Settings;
 use crate::water;
 
 // seconds
@@ -147,6 +149,7 @@ pub struct Model {
     pub battery: Option<Battery>,
     pub stats: Stats,
     pub update: Update,
+    pub settings: Settings,
     notice: Option<(View, f64)>,
     connected: Option<(Service, f64)>,
     closed: Option<[Option<f64>; 2]>,
@@ -279,6 +282,12 @@ impl Model {
         if self.notice.is_some_and(|(_, until)| now >= until) {
             self.notice = None;
         }
+    }
+
+    pub fn clock_width(&self) -> f32 {
+        let battery = if self.battery.is_some() { 40.0 } else { 0.0 };
+        let seconds = if self.settings.seconds { 18.0 } else { 0.0 };
+        layout::CLOCK + battery + seconds
     }
 
     pub fn is_playing(&self) -> bool {

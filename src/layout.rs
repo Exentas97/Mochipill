@@ -3,6 +3,8 @@ use crate::model::View;
 pub const CANVAS_W: f32 = 400.0;
 pub const CANVAS_H: f32 = 204.0;
 pub const TOP: f32 = 10.0;
+// width of the clock pill with nothing but the time
+pub const CLOCK: f32 = 108.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -26,10 +28,9 @@ impl Rect {
     }
 }
 
-pub fn size(view: View, has_battery: bool) -> (f32, f32) {
+pub fn size(view: View, clock: f32) -> (f32, f32) {
     match view {
-        View::Clock if has_battery => (148.0, 34.0),
-        View::Clock => (108.0, 34.0),
+        View::Clock => (clock, 34.0),
         View::Media => (230.0, 38.0),
         View::Song => (292.0, 56.0),
         View::Volume => (250.0, 38.0),
@@ -41,8 +42,8 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
     }
 }
 
-pub fn target(view: View, has_battery: bool) -> Rect {
-    let (w, h) = size(view, has_battery);
+pub fn target(view: View, clock: f32) -> Rect {
+    let (w, h) = size(view, clock);
     pill(top(view), w, h)
 }
 
@@ -86,10 +87,10 @@ pub fn rolls_up(from: View, to: View) -> bool {
 // vertical offsets of the old and the new view, t from 0 to 1
 pub fn roll(from: View, to: View, t: f32) -> (f32, f32) {
     if rolls_up(from, to) {
-        let h = size(from, false).1;
+        let h = size(from, CLOCK).1;
         (-h * t, h * (1.0 - t))
     } else {
-        let h = size(to, false).1;
+        let h = size(to, CLOCK).1;
         (h * t, -h * (1.0 - t))
     }
 }
@@ -103,7 +104,7 @@ pub fn top(view: View) -> f32 {
 }
 
 pub fn cover(view: View) -> Option<Rect> {
-    let p = target(view, false);
+    let p = target(view, CLOCK);
     match view {
         View::Media => Some(Rect::new(p.x + 7.0, p.y + 7.0, 24.0, 24.0)),
         View::Song => Some(Rect::new(p.x + 9.0, p.y + 9.0, 38.0, 38.0)),
@@ -113,7 +114,7 @@ pub fn cover(view: View) -> Option<Rect> {
 }
 
 pub fn bars(view: View) -> Option<Rect> {
-    let p = target(view, false);
+    let p = target(view, CLOCK);
     match view {
         View::Media => Some(Rect::new(p.x + 194.0, p.y + 10.0, 22.0, 18.0)),
         View::Song => Some(Rect::new(p.x + 252.0, p.y + 19.0, 22.0, 18.0)),
@@ -128,8 +129,8 @@ pub fn grown(width: f32, small: Rect, big: Rect) -> f32 {
 }
 
 // where the cover and sound bars wait inside a small pill that does not show them
-pub fn tucked_in(view: View, has_battery: bool) -> (Rect, Rect) {
-    let (w, h) = size(view, has_battery);
+pub fn tucked_in(view: View, clock: f32) -> (Rect, Rect) {
+    let (w, h) = size(view, clock);
     let p = pill(TOP, w, h);
     let middle = p.y + p.h / 2.0;
     (
@@ -262,15 +263,15 @@ mod tests {
     ];
 
     fn player() -> Rect {
-        target(View::Player, false)
+        target(View::Player, CLOCK)
     }
 
     #[test]
     fn every_transition_stays_inside_the_canvas() {
         for from in ALL {
             for to in ALL {
-                let (w0, h0) = size(from, false);
-                let (w1, h1) = size(to, false);
+                let (w0, h0) = size(from, CLOCK);
+                let (w1, h1) = size(to, CLOCK);
                 let (mut w, mut h) = (Spring::fluid(w0), Spring::fluid(h0));
                 let mut y = Spring::fluid(top(from));
                 y.target = top(to);
@@ -302,7 +303,7 @@ mod tests {
     #[test]
     fn cover_and_bars_are_inside_their_view() {
         for view in ALL {
-            let p = target(view, false);
+            let p = target(view, CLOCK);
             for r in [cover(view), bars(view)].into_iter().flatten() {
                 assert!(r.x > p.x && r.x + r.w < p.x + p.w, "{view:?}");
                 assert!(r.y > p.y && r.y + r.h < p.y + p.h, "{view:?}");
@@ -312,7 +313,7 @@ mod tests {
 
     #[test]
     fn lower_edge_covers_the_requested_share() {
-        let p = target(View::Power, true);
+        let p = target(View::Power, CLOCK);
         let end = |fraction| *lower_edge(p, 1.0, fraction).last().unwrap();
         let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1) < 0.1;
         let y = p.y + p.h - corner_radius(p.h);

@@ -60,10 +60,10 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub fn new(view: View, has_battery: bool) -> Self {
-        let (w, h) = layout::size(view, has_battery);
+    pub fn new(view: View, clock: f32) -> Self {
+        let (w, h) = layout::size(view, clock);
         let art = layout::cover(view).zip(layout::bars(view));
-        let (cover, bars) = art.unwrap_or_else(|| layout::tucked_in(view, has_battery));
+        let (cover, bars) = art.unwrap_or_else(|| layout::tucked_in(view, clock));
         Self {
             view,
             from: view,
@@ -111,11 +111,11 @@ impl Motion {
         layout::pill(self.top.value, self.width.value, self.height.value)
     }
 
-    pub fn aim(&mut self, view: View, has_battery: bool) {
+    pub fn aim(&mut self, view: View, clock: f32) {
         if view != self.view {
-            self.change(view, has_battery);
+            self.change(view, clock);
         }
-        (self.width.target, self.height.target) = layout::size(view, has_battery);
+        (self.width.target, self.height.target) = layout::size(view, clock);
         self.top.target = layout::top(view);
     }
 
@@ -136,7 +136,7 @@ impl Motion {
     fn set_hover(&mut self, model: &Model, pointer: Option<(f32, f32)>) {
         let over = pointer.and_then(|point| match self.view {
             View::Player if self.open == 1.0 => {
-                let control = layout::hit(layout::target(View::Player, false), point)?;
+                let control = layout::hit(layout::target(View::Player, layout::CLOCK), point)?;
                 let can_seek = model.media.as_ref().is_some_and(|m| m.can_seek);
                 (can_seek || !matches!(control, Control::Seek(_))).then(|| control.slot())
             }
@@ -144,7 +144,7 @@ impl Motion {
                 self.pill().contains(point).then_some(UPDATE)
             }
             View::Volume => {
-                let pill = layout::target(View::Volume, false);
+                let pill = layout::target(View::Volume, layout::CLOCK);
                 (self.dragging || layout::over_volume_bar(pill, point)).then_some(VOLUME)
             }
             _ => None,
@@ -192,7 +192,7 @@ impl Motion {
         self.volume_seen.target = if seen { 1.0 } else { 0.0 };
     }
 
-    fn change(&mut self, view: View, has_battery: bool) {
+    fn change(&mut self, view: View, clock: f32) {
         let was = std::mem::replace(&mut self.view, view);
         if layout::rolls(was, view) {
             (self.from, self.to) = (was, view);
@@ -216,14 +216,14 @@ impl Motion {
             }
             self.big = view;
         }
-        self.place_artwork(was, view, has_battery);
+        self.place_artwork(was, view, clock);
     }
 
-    fn place_artwork(&mut self, was: View, view: View, has_battery: bool) {
+    fn place_artwork(&mut self, was: View, view: View, clock: f32) {
         let Some((cover, bars)) = layout::cover(view).zip(layout::bars(view)) else {
             self.art_opacity.target = 0.0;
             if !is_small(was) && is_small(view) {
-                let (cover, bars) = layout::tucked_in(view, has_battery);
+                let (cover, bars) = layout::tucked_in(view, clock);
                 self.cover.aim(cover);
                 self.bars.aim(bars);
             }
@@ -234,7 +234,7 @@ impl Motion {
             if self.art_opacity.value < 0.01 {
                 let grows = is_small(was) && was != View::Connected && !is_small(view);
                 let (cover, bars) = if grows {
-                    layout::tucked_in(was, has_battery)
+                    layout::tucked_in(was, clock)
                 } else {
                     (cover, bars)
                 };
@@ -337,7 +337,7 @@ mod tests {
 
     fn run(m: &mut Motion, view: View, frames: usize) {
         for _ in 0..frames {
-            m.aim(view, false);
+            m.aim(view, layout::CLOCK);
             m.step(FRAME);
         }
     }
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn cover_grows_out_of_the_clock_and_goes_back() {
-        let mut m = Motion::new(View::Clock, false);
+        let mut m = Motion::new(View::Clock, layout::CLOCK);
         run(&mut m, View::Player, 1);
         let start = m.cover.rect();
         assert!(start.w < 25.0 && start.x > 140.0, "{start:?}");
@@ -362,7 +362,10 @@ mod tests {
         assert_eq!(Some(m.cover.rect()), layout::cover(View::Player));
         assert_eq!(m.open, 1.0);
         frames_to_rest(&mut m, View::Clock);
-        assert_eq!(m.cover.rect(), layout::tucked_in(View::Clock, false).0);
+        assert_eq!(
+            m.cover.rect(),
+            layout::tucked_in(View::Clock, layout::CLOCK).0
+        );
         assert_eq!((m.open, m.art_opacity.value), (0.0, 0.0));
     }
 
@@ -373,10 +376,10 @@ mod tests {
             (View::Media, View::Player),
             (View::Clock, View::Dashboard),
         ] {
-            let mut m = Motion::new(small, false);
+            let mut m = Motion::new(small, layout::CLOCK);
             for view in [big, small, big, small] {
                 let (open, cover, width) = (m.open, m.cover.rect(), m.width.value);
-                m.aim(view, false);
+                m.aim(view, layout::CLOCK);
                 m.step(FRAME);
                 assert!((m.open - open).abs() < 0.06, "{small:?} {view:?}");
                 assert!(
@@ -392,11 +395,11 @@ mod tests {
 
     #[test]
     fn text_is_handed_back_only_when_the_pill_is_small_again() {
-        let mut m = Motion::new(View::Player, false);
+        let mut m = Motion::new(View::Player, layout::CLOCK);
         while m.open > 0.0 {
             run(&mut m, View::Media, 1);
         }
-        assert!(m.width.value - layout::size(View::Media, false).0 <= 1.0);
+        assert!(m.width.value - layout::size(View::Media, layout::CLOCK).0 <= 1.0);
     }
 
     #[test]
@@ -407,7 +410,7 @@ mod tests {
             Connected, Player, Volume, Connected, Clock, Dashboard, Connected, Media, Update,
             Clock,
         ];
-        let mut m = Motion::new(Clock, false);
+        let mut m = Motion::new(Clock, layout::CLOCK);
         for view in views {
             run(&mut m, view, 5);
         }
@@ -421,7 +424,7 @@ mod tests {
     #[test]
     fn numbers_glide_to_new_readings() {
         let mut model = Model::default();
-        let mut m = Motion::new(View::Dashboard, false);
+        let mut m = Motion::new(View::Dashboard, layout::CLOCK);
         let cpu = |m: &Motion| m.stats[0].value;
         model.stats.cpu = 0.5;
         m.follow(&model, 0.0, None);
@@ -436,7 +439,7 @@ mod tests {
 
     #[test]
     fn seeking_glides_and_playing_does_not_lag() {
-        let mut m = Motion::new(View::Player, false);
+        let mut m = Motion::new(View::Player, layout::CLOCK);
         m.set_played(10.0);
         for _ in 0..90 {
             m.step(1.0 / 60.0);
@@ -453,8 +456,8 @@ mod tests {
 
     #[test]
     fn dashboard_gives_way_to_the_player_without_a_jump() {
-        let mut m = Motion::new(View::Dashboard, false);
-        m.aim(View::Player, false);
+        let mut m = Motion::new(View::Dashboard, layout::CLOCK);
+        m.aim(View::Player, layout::CLOCK);
         assert_eq!((m.last_big, m.big), (View::Dashboard, View::Player));
         assert_eq!(m.swapped.value, 0.0);
         for _ in 0..90 {
@@ -467,8 +470,8 @@ mod tests {
     fn hover_fades_in_and_out() {
         let mut model = Model::default();
         model.set_media(Some(Default::default()), 0.0);
-        let mut m = Motion::new(View::Player, false);
-        let (_, play) = layout::buttons(layout::target(View::Player, false))[1];
+        let mut m = Motion::new(View::Player, layout::CLOCK);
+        let (_, play) = layout::buttons(layout::target(View::Player, layout::CLOCK))[1];
         let middle = Some((play.center_x(), play.y + play.h / 2.0));
         m.follow(&model, 0.0, middle);
         m.step(1.0 / 60.0);
@@ -483,8 +486,8 @@ mod tests {
 
     #[test]
     fn a_new_song_grows_the_pill_without_blinking() {
-        let mut m = Motion::new(View::Media, false);
-        m.aim(View::Song, false);
+        let mut m = Motion::new(View::Media, layout::CLOCK);
+        m.aim(View::Song, layout::CLOCK);
         assert_eq!((m.opacity.value, m.leaving.value), (1.0, 1.0));
         let before = m.cover.rect();
         m.step(1.0 / 60.0);

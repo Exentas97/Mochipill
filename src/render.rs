@@ -326,7 +326,7 @@ impl Renderer {
         self.halo(f, pill, radius)?;
         self.fill(pill, radius, BLACK, 1.0)?;
         self.glow(f, pill, radius)?;
-        let from = layout::target(f.from, f.model.battery.is_some());
+        let from = layout::target(f.from, f.model.clock_width());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
             self.hairline(pill, radius)?;
@@ -367,7 +367,7 @@ impl Renderer {
     }
 
     fn contents(&self, f: &Frame, pill: Rect, old: f32, new: f32) -> Result<()> {
-        let place = |view| layout::target(view, f.model.battery.is_some());
+        let place = |view| layout::target(view, f.model.clock_width());
         let (from, to, big) = (place(f.from), place(f.to), place(f.big));
         let rolling = f.leaving < 1.0;
         let into_big = rolling && !layout::is_small(f.to);
@@ -483,7 +483,7 @@ impl Renderer {
     }
 
     fn grown(&self, f: &Frame) -> f32 {
-        let place = |view| layout::target(view, f.model.battery.is_some());
+        let place = |view| layout::target(view, f.model.clock_width());
         layout::grown(f.width, place(f.to), place(f.big))
     }
 
@@ -693,7 +693,7 @@ impl Renderer {
     // where the clock pill draws the time
     fn clock_time(&self, f: &Frame) -> Result<Rect> {
         let battery = f.model.battery.is_some();
-        let p = layout::target(View::Clock, battery);
+        let p = layout::target(View::Clock, f.model.clock_width());
         let w = self.text_width(f.time, 14.0)?;
         let x = if battery {
             p.x + 17.0
@@ -709,7 +709,7 @@ impl Renderer {
         };
         let t = announced(f);
         let artist = Rect::new(
-            layout::target(View::Song, false).x + 59.0,
+            layout::target(View::Song, layout::CLOCK).x + 59.0,
             layout::TOP + 28.0 + 8.0 * (1.0 - t),
             180.0,
             18.0,
@@ -720,7 +720,7 @@ impl Renderer {
             return Ok(());
         }
         // drawn like the moving one, so nothing shifts when it lands
-        let big = player_title(layout::target(View::Player, false));
+        let big = player_title(layout::target(View::Player, layout::CLOCK));
         self.title_scroll.set(f.title_scroll);
         let drawn = self.song_title(title_of(media), small_title(media, t), big, 0.0, f.opacity);
         self.title_scroll.set(0.0);
@@ -966,7 +966,7 @@ impl Renderer {
             _ => Splash {
                 service,
                 since,
-                water: Water::new(layout::target(View::Connected, false)),
+                water: Water::new(layout::target(View::Connected, layout::CLOCK)),
                 bitmap: None,
             },
         };
@@ -987,7 +987,7 @@ impl Renderer {
         let Some(bitmap) = self.splash.as_ref().and_then(|s| s.bitmap.as_ref()) else {
             return;
         };
-        let x = layout::target(View::Connected, false).x;
+        let x = layout::target(View::Connected, layout::CLOCK).x;
         let snap = |v: f32| (v * self.scale).round() / self.scale;
         unsafe {
             let size = bitmap.GetSize();
@@ -1096,7 +1096,7 @@ impl Renderer {
             self.carried(
                 f.time,
                 (small, 14.0),
-                (time, 38.0),
+                (time, big_time(f)),
                 self.grown(f),
                 f.opacity,
             )?;
@@ -1110,7 +1110,7 @@ impl Renderer {
             let t = part(TITLE);
             let time = Rect::new(p.x + 24.0, p.y + 16.0, 190.0, 46.0);
             let time = slid(time, 14.0 * (1.0 - t));
-            self.text(f.time, time, 38.0, BOLD, LEFT, WHITE, f.opacity * t)?;
+            self.text(f.time, time, big_time(f), BOLD, LEFT, WHITE, f.opacity * t)?;
         }
         let t = part(SECOND);
         let date = Rect::new(p.x + 25.0, p.y + 66.0 - 8.0 * (1.0 - t), 184.0, 20.0);
@@ -1765,6 +1765,14 @@ fn charge_tint(battery: Battery) -> Color {
     }
 }
 
+fn big_time(f: &Frame) -> f32 {
+    if f.model.settings.seconds {
+        30.0
+    } else {
+        38.0
+    }
+}
+
 fn silence(f: &Frame) -> f32 {
     f.muted.max(1.0 - (f.volume * 100.0).clamp(0.0, 1.0))
 }
@@ -1784,7 +1792,7 @@ fn unchanged(old: &str, new: &str) -> Vec<bool> {
 // 0 for the music pill, 1 when it has grown for a new song
 fn announced(f: &Frame) -> f32 {
     if f.from == View::Song || f.to == View::Song {
-        let place = |view| layout::target(view, false);
+        let place = |view| layout::target(view, layout::CLOCK);
         layout::grown(f.width, place(View::Media), place(View::Song))
     } else {
         0.0
@@ -1793,8 +1801,8 @@ fn announced(f: &Frame) -> f32 {
 
 fn small_title(media: &Media, t: f32) -> Rect {
     let (small, large) = (
-        media_title(layout::target(View::Media, false)),
-        layout::target(View::Song, false),
+        media_title(layout::target(View::Media, layout::CLOCK)),
+        layout::target(View::Song, layout::CLOCK),
     );
     let up = if media.artist.is_empty() { 0.0 } else { 9.0 };
     let mix = |a: f32, b: f32| a + (b - a) * t;

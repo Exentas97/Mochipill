@@ -15,6 +15,7 @@ Notable changes to this project. The format follows
   splashes to both sides, fills it and glows around the logo.
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
+- Clock settings in the right-click menu: 12 or 24 hours, and seconds.
 - Click the cover in the player to open the app that is playing.
 - When the song changes, the pill grows for a moment to show the new title, artist
   and cover.

@@ -6,6 +6,7 @@ pub mod media;
 pub mod model;
 pub mod motion;
 pub mod render;
+pub mod settings;
 pub mod system;
 pub mod update;
 pub mod water;
