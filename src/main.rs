@@ -313,12 +313,13 @@ impl App {
         let bars = matches!(view, View::Media | View::Player) && self.model.is_playing();
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
         if self.visible && (live || self.dirty) {
-            self.dirty = false;
             self.present(pointer, now)?;
+            // Keep drawing until a change of cover has finished.
+            self.dirty = self.renderer.fading(now);
         }
         Ok(match () {
             () if !self.visible => Some(IDLE_WAIT),
-            () if moving => None,
+            () if moving || self.dirty => None,
             () if bars => Some(BARS_WAIT),
             () if live => Some(POINTER_WAIT),
             () => Some(IDLE_WAIT),

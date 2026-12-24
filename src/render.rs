@@ -3,8 +3,6 @@
 //! Software rendering is deliberate: the picture is tiny, and skipping the GPU
 //! driver keeps memory use low.
 
-use std::sync::Arc;
-
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{BOOL, RECT};
@@ -93,6 +91,9 @@ pub struct Frame<'a> {
     pub pointer: Option<(f32, f32)>,
 }
 
+/// Seconds for one cover and its colour to give way to the next.
+const COVER_FADE: f64 = 0.35;
+
 struct Cover {
     id: u64,
     bitmap: Option<ID2D1Bitmap>,
@@ -110,6 +111,9 @@ pub struct Renderer {
     text_font: PCWSTR,
     display_font: PCWSTR,
     cover: Option<Cover>,
+    /// The cover being faded out, and when that started.
+    old_cover: Option<Cover>,
+    cover_changed: f64,
 }
 
 /// A device context with a 32-bit bitmap selected into it.
@@ -219,6 +223,8 @@ impl Renderer {
                 text_font,
                 display_font,
                 cover: None,
+                old_cover: None,
+                cover_changed: f64::NEG_INFINITY,
             })
         }
     }
@@ -244,7 +250,7 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
-        self.load_cover(frame.model.media.as_ref().and_then(|m| m.art.as_ref()));
+        self.update_cover(frame);
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -298,9 +304,11 @@ impl Renderer {
 
     /// Light from the cover, spreading into the black around it.
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        let Some([r, g, b]) = self.accent().filter(|_| f.art_opacity > 0.0) else {
+        // Without a cover colour the light fades to black, which shows nothing.
+        let [r, g, b] = self.accent(f.now, [0.0; 3]);
+        if f.art_opacity == 0.0 || [r, g, b] == [0.0; 3] {
             return Ok(());
-        };
+        }
         // 0 for the small cover in the pill, 1 for the large one in the player.
         let grown = ((f.cover.w - 24.0) / 42.0).clamp(0.0, 1.0);
         let between = |small: f32, large: f32| small + (large - small) * grown;
@@ -337,8 +345,25 @@ impl Renderer {
         Ok(())
     }
 
-    fn accent(&self) -> Option<[f32; 3]> {
-        self.cover.as_ref().and_then(|c| c.accent)
+    /// Colour of the cover, on its way from the previous one during a change.
+    fn accent(&self, now: f64, fallback: [f32; 3]) -> [f32; 3] {
+        let of = |cover: &Option<Cover>| cover.as_ref().and_then(|c| c.accent).unwrap_or(fallback);
+        let new = of(&self.cover);
+        if !self.fading(now) {
+            return new;
+        }
+        let old = of(&self.old_cover);
+        let t = self.fade(now);
+        std::array::from_fn(|i| old[i] + (new[i] - old[i]) * t)
+    }
+
+    /// Whether a change of cover is still in progress.
+    pub fn fading(&self, now: f64) -> bool {
+        now - self.cover_changed < COVER_FADE
+    }
+
+    fn fade(&self, now: f64) -> f32 {
+        ease((now - self.cover_changed) / COVER_FADE)
     }
 
     /// The cover and the sound bars.
@@ -348,7 +373,16 @@ impl Renderer {
         };
         // Corners grow with the picture: 7 px in the pill, 15 px in the player.
         let radius = 7.0 + (f.cover.w - 24.0) * 8.0 / 42.0;
-        self.cover(f.cover, radius, f.art_opacity)?;
+        if self.fading(f.now) {
+            let t = self.fade(f.now);
+            // A picture hides the one below it, but the placeholder does not.
+            let covers = self.cover.as_ref().is_some_and(|c| c.bitmap.is_some());
+            let old = if covers { 1.0 } else { 1.0 - t };
+            self.cover(&self.old_cover, f.cover, radius, f.art_opacity * old)?;
+            self.cover(&self.cover, f.cover, radius, f.art_opacity * t)?;
+        } else {
+            self.cover(&self.cover, f.cover, radius, f.art_opacity)?;
+        }
         self.bars(f, media)
     }
 
@@ -569,10 +603,8 @@ impl Renderer {
     /// Sound bars that follow the real output level.
     fn bars(&self, f: &Frame, media: &Media) -> Result<()> {
         const COUNT: usize = 5;
-        let tint = match self.accent() {
-            Some([r, g, b]) => [r, g, b, 1.0],
-            None => WHITE,
-        };
+        let [r, g, b] = self.accent(f.now, [1.0; 3]);
+        let tint = [r, g, b, 1.0];
         let r = f.bars;
         let step = r.w / (COUNT as f32 - 0.5);
         let width = step / 2.0;
@@ -599,8 +631,8 @@ impl Renderer {
         Ok(())
     }
 
-    fn cover(&self, r: Rect, radius: f32, opacity: f32) -> Result<()> {
-        let bitmap = self.cover.as_ref().and_then(|c| c.bitmap.as_ref());
+    fn cover(&self, cover: &Option<Cover>, r: Rect, radius: f32, opacity: f32) -> Result<()> {
+        let bitmap = cover.as_ref().and_then(|c| c.bitmap.as_ref());
         let Some(bitmap) = bitmap else {
             self.fill(r, radius, TRACK, opacity)?;
             return self.icon(icon::MUSIC, r, r.h * 0.5, GREY, opacity);
@@ -632,24 +664,35 @@ impl Renderer {
         Ok(())
     }
 
-    fn load_cover(&mut self, art: Option<&Arc<Art>>) {
-        let Some(art) = art else {
-            self.cover = None;
-            return;
-        };
-        if self.cover.as_ref().is_some_and(|c| c.id == art.id) {
-            return;
+    /// Loads the current cover, and starts a fade if it replaces one on screen.
+    fn update_cover(&mut self, f: &Frame) {
+        let art = f.model.media.as_ref().and_then(|m| m.art.as_ref());
+        if art.map(|a| a.id) != self.cover.as_ref().map(|c| c.id) {
+            let new = art.map(|art| self.load_cover(art));
+            self.old_cover = std::mem::replace(&mut self.cover, new);
+            // While the artwork itself is still fading in, there is nothing to fade from.
+            self.cover_changed = if f.art_opacity > 0.5 {
+                f.now
+            } else {
+                f64::NEG_INFINITY
+            };
         }
+        if !self.fading(f.now) {
+            self.old_cover = None;
+        }
+    }
+
+    fn load_cover(&self, art: &Art) -> Cover {
         // A cover that cannot be decoded is remembered, so it is not retried every frame.
         let (bitmap, accent) = match self.decode(&art.bytes) {
             Ok((bitmap, accent)) => (Some(bitmap), accent),
             Err(_) => (None, None),
         };
-        self.cover = Some(Cover {
+        Cover {
             id: art.id,
             bitmap,
             accent,
-        });
+        }
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<(ID2D1Bitmap, Option<[f32; 3]>)> {
@@ -878,6 +921,12 @@ fn color([r, g, b, a]: Color, opacity: f32) -> D2D1_COLOR_F {
     }
 }
 
+/// Starts and ends gently. Takes and returns 0 to 1.
+fn ease(t: f64) -> f32 {
+    let t = t.clamp(0.0, 1.0) as f32;
+    t * t * (3.0 - 2.0 * t)
+}
+
 fn point(x: f32, y: f32) -> D2D_POINT_2F {
     D2D_POINT_2F { x, y }
 }
@@ -901,4 +950,17 @@ fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
 
 fn inset(r: Rect, dx: f32) -> Rect {
     Rect::new(r.x + dx, r.y, r.w - dx * 2.0, r.h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ease_runs_from_zero_to_one() {
+        assert_eq!(ease(-1.0), 0.0);
+        assert_eq!(ease(0.5), 0.5);
+        assert_eq!(ease(2.0), 1.0);
+        assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
+    }
 }
