@@ -148,6 +148,8 @@ pub struct Stats {
     pub memory: f32,
     pub sensors: Readings,
     pub charge: f32,
+    // since windows started
+    pub uptime_minutes: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +162,7 @@ pub enum Fact {
     Download,
     Upload,
     Battery,
+    Uptime,
 }
 
 pub const SHARES: usize = 9;
@@ -190,6 +193,15 @@ const GIGABIT: f32 = 125_000_000.0;
 
 fn speed_share(bytes: f32) -> f32 {
     (bytes / GIGABIT).sqrt().min(1.0)
+}
+
+pub fn uptime_text(minutes: u64) -> String {
+    let hours = minutes / 60;
+    match (hours / 24, hours % 24) {
+        (0, _) => minutes_text(minutes as u32),
+        (1, h) => format!("1 day {h} h"),
+        (d, h) => format!("{d} days {h} h"),
+    }
 }
 
 pub fn minutes_text(minutes: u32) -> String {
@@ -528,6 +540,7 @@ impl Model {
             drives.map(Fact::Drive).collect(),
             vec![Fact::Download, Fact::Upload],
             self.battery.map(|_| Fact::Battery).into_iter().collect(),
+            vec![Fact::Uptime],
         ];
         rows.into_iter().filter(|r| !r.is_empty()).collect()
     }
@@ -1127,13 +1140,13 @@ mod tests {
     #[test]
     fn system_page_only_has_rows_for_what_is_there() {
         let mut m = Model::default();
-        assert_eq!(m.system_rows().len(), 2);
+        assert_eq!(m.system_rows().len(), 3);
         m.battery = Some(Battery::default());
         m.stats.sensors.gpu = Some(0.4);
         let rows = m.system_rows();
         assert_eq!(rows[1], [Fact::Gpu]);
         assert_eq!(rows[3], [Fact::Battery]);
-        assert_eq!(m.room().rows, 4.0);
+        assert_eq!(m.room().rows, 5.0);
     }
 
     #[test]
@@ -1141,6 +1154,9 @@ mod tests {
         assert_eq!(minutes_text(45), "45 min");
         assert_eq!(minutes_text(120), "2 h");
         assert_eq!(minutes_text(200), "3 h 20 min");
+        assert_eq!(uptime_text(75), "1 h 15 min");
+        assert_eq!(uptime_text(24 * 60 + 65), "1 day 1 h");
+        assert_eq!(uptime_text(50 * 60), "2 days 2 h");
     }
 
     #[test]

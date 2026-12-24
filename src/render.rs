@@ -46,8 +46,8 @@ use crate::anim::{arrive, ease};
 use crate::calendar;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
-    accent, minutes_text, speed_text, track_time, Art, Battery, Fact, Media, Model, Note, Service,
-    Sign, View, SHARES, TIMER_STEPS,
+    accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
+    Note, Service, Sign, View, SHARES, TIMER_STEPS,
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
@@ -1625,7 +1625,9 @@ impl Renderer {
                     self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
                     self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
                     let bar = Rect::new(r.x, r.y + 21.0, r.w, 4.0);
-                    self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
+                    if share >= 0.0 {
+                        self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
+                    }
                 }
             }
             Ok(())
@@ -2500,7 +2502,7 @@ fn amount(bytes: u64) -> String {
     }
 }
 
-// name, value and how full the bar is
+// name, value and how full the bar is, below 0 without one
 fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
     let [cpu, memory, first, second, down, up, gpu, degrees, charge] = f.stats;
     let percent = |share: f32| format!("{:.0}%", share * 100.0);
@@ -2529,6 +2531,10 @@ fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
                 None => String::new(),
             };
             ("Battery", percent(charge) + &more, charge)
+        }
+        Fact::Uptime => {
+            let minutes = f.model.stats.uptime_minutes;
+            ("Running for", uptime_text(minutes), -1.0)
         }
     };
     (name.to_owned(), value, share)

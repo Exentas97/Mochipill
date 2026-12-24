@@ -71,6 +71,7 @@ fn main() -> Result<()> {
     }));
     model.stats = Stats {
         charge: 0.15,
+        uptime_minutes: 1565,
         cpu: 0.23,
         memory: 0.58,
         sensors: Readings {

@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{
-    GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -167,6 +167,10 @@ pub fn drives() -> [Option<Drive>; 2] {
             Some(Drive { letter, used, free })
         });
     [found.next(), found.next()]
+}
+
+pub fn uptime_minutes() -> u64 {
+    unsafe { GetTickCount64() / 60_000 }
 }
 
 pub fn locks() -> Locks {

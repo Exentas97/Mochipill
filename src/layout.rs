@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 300.0;
+pub const CANVAS_H: f32 = 336.0;
 pub const TOP: f32 = 10.0;
 
 // how wide the pills are that depend on what is in them
@@ -19,7 +19,7 @@ pub struct Room {
 pub const USUAL: Room = Room {
     clock: 108.0,
     note: 180.0,
-    rows: 6.0,
+    rows: 7.0,
     clips: 5.0,
     home: 0.0,
 };

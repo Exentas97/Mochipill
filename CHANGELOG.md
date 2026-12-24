@@ -17,7 +17,8 @@ Notable changes to this project. The format follows
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
 - Tabs in the open island, and a system page with CPU, RAM, GPU use and
-  temperature, free disk space, internet speed and battery time left.
+  temperature, free disk space, internet speed, battery time left and how long
+  the computer has been running.
 - A notice when the battery is fully charged.
 - Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
   full, and when a download finishes. Click that one to see the file. Each can be turned off in the right-click menu.

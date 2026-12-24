@@ -431,6 +431,7 @@ impl App {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
             sensors: self.model.stats.sensors,
+            uptime_minutes: system::uptime_minutes(),
             charge: battery.map_or(0.0, |b| f32::from(b.percent) / 100.0),
         };
         self.model.set_stats(stats, now);
