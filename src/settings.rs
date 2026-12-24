@@ -76,6 +76,7 @@ impl Choice for bool {
 pub struct Settings {
     pub hours: Hours,
     pub seconds: bool,
+    pub chime: bool,
     pub clock_style: ClockStyle,
     pub theme: Theme,
     pub moving_edge: bool,
@@ -95,6 +96,7 @@ impl Default for Settings {
         Self {
             hours: Hours::Windows,
             seconds: false,
+            chime: false,
             clock_style: ClockStyle::Bold,
             theme: Theme::Obsidian,
             moving_edge: false,
@@ -126,6 +128,7 @@ impl Settings {
             match key.trim() {
                 "hours" => read(value, &mut s.hours),
                 "seconds" => read(value, &mut s.seconds),
+                "hourly chime" => read(value, &mut s.chime),
                 "clock style" => read(value, &mut s.clock_style),
                 "theme" => read(value, &mut s.theme),
                 "moving edge" => read(value, &mut s.moving_edge),
@@ -152,6 +155,7 @@ impl Settings {
         let mut line = |key: &str, value: &str| text += &format!("{key} = {value}\n");
         line("hours", self.hours.key());
         line("seconds", self.seconds.key());
+        line("hourly chime", self.chime.key());
         line("clock style", self.clock_style.key());
         line("theme", self.theme.key());
         line("moving edge", self.moving_edge.key());
@@ -199,6 +203,7 @@ mod tests {
         let s = Settings {
             hours: Hours::TwentyFour,
             seconds: true,
+            chime: true,
             clock_style: ClockStyle::Serif,
             theme: Theme::Glass,
             moving_edge: true,

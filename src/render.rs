@@ -97,6 +97,7 @@ mod icon {
     pub const CLIPBOARD: &str = "\u{E77F}";
     pub const CLEAR: &str = "\u{E74D}";
     pub const TICK: &str = "\u{E73E}";
+    pub const CLOCK: &str = "\u{E823}";
     pub const STAR: &str = "\u{E735}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
@@ -2562,6 +2563,7 @@ fn glyph(sign: Sign) -> &'static str {
         Sign::Download => icon::DOWNLOAD,
         Sign::Bell => icon::BELL,
         Sign::Star => icon::STAR,
+        Sign::Clock => icon::CLOCK,
     }
 }
 

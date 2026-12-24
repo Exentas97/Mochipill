@@ -34,6 +34,7 @@ impl Menu {
         menu.choices(clock, settings, |s| &mut s.hours)?;
         menu.line(clock)?;
         menu.switch(clock, "Seconds", settings, |s| &mut s.seconds)?;
+        menu.switch(clock, "Chime every hour", settings, |s| &mut s.chime)?;
         menu.line(clock)?;
         menu.choices(clock, settings, |s| &mut s.clock_style)?;
         let look = menu.group("Look")?;

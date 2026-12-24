@@ -59,6 +59,11 @@ pub fn today() -> Day {
     }
 }
 
+pub fn hour_and_minute() -> (i32, i32) {
+    let time = unsafe { GetLocalTime() };
+    (time.wHour.into(), time.wMinute.into())
+}
+
 pub fn month_title(year: i32, month: i32) -> String {
     let date = SYSTEMTIME {
         wYear: year as u16,

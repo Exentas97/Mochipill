@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use island::anim::{frame_time, Spring};
 use island::apps;
 use island::audio::{self, Audio};
+use island::chime;
 use island::clipboard;
 use island::downloads;
 use island::layout::{self, Control, CANVAS_W};
@@ -428,6 +429,12 @@ impl App {
             self.time = time;
             self.date = system::date_text();
             self.model.set_today(system::today(), now);
+            let (hour, minute) = system::hour_and_minute();
+            let time = system::time_text(self.model.settings.hours, false);
+            // not in the middle of a film
+            if self.model.strike(hour, minute, &time, now) && self.visible {
+                chime::play();
+            }
             self.dirty = true;
         }
     }

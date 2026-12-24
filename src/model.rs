@@ -33,6 +33,7 @@ const MOST_CLIPS: usize = 5;
 pub const CLEAR: usize = MOST_CLIPS;
 const NONE: usize = usize::MAX;
 const NEW_YEAR_NOTICE: f64 = 10.0;
+const HOUR_NOTICE: f64 = 4.0;
 const LOCK_NOTICE: f64 = 1.4;
 const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
@@ -290,6 +291,7 @@ pub enum Sign {
     Download,
     Bell,
     Star,
+    Clock,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -360,6 +362,7 @@ pub struct Model {
     expanded: bool,
     page: Option<View>,
     pub today: Day,
+    hour: Option<i32>,
     // months away from this one
     pub month: i32,
     pub timer: Timer,
@@ -695,6 +698,20 @@ impl Model {
     pub fn season(&self) -> Option<Season> {
         let on = self.settings.seasons;
         on.then(|| Season::on(self.today)).flatten()
+    }
+
+    // true when it should also be heard
+    pub fn strike(&mut self, hour: i32, minute: i32, time: &str, now: f64) -> bool {
+        let was = self.hour.replace(hour);
+        let new = was.is_some_and(|was| was != hour) && minute == 0;
+        if !new || !self.settings.chime {
+            return false;
+        }
+        // midnight on new year has its own notice
+        if self.note.is_none() {
+            self.tell(Note::new(Sign::Clock, time.to_owned()), HOUR_NOTICE, now);
+        }
+        true
     }
 
     pub fn set_today(&mut self, today: Day, now: f64) {
@@ -1302,5 +1319,19 @@ mod tests {
         assert_eq!(m.note().unwrap().text, "Happy New Year 2027");
         m.settings.seasons = false;
         assert_eq!((m.season(), m.scene()), (None, None));
+    }
+
+    #[test]
+    fn the_hour_strikes_once_and_only_on_time() {
+        let mut m = Model::default();
+        m.settings.chime = true;
+        assert!(!m.strike(3, 0, "3:00 AM", 0.0), "only just started");
+        assert!(!m.strike(3, 1, "3:01 AM", 60.0));
+        assert!(m.strike(4, 0, "4:00 AM", 3600.0));
+        assert_eq!(m.note().unwrap().text, "4:00 AM");
+        assert!(!m.strike(4, 0, "4:00 AM", 3601.0));
+        assert!(!m.strike(9, 12, "9:12 AM", 9000.0), "it was asleep");
+        m.settings.chime = false;
+        assert!(!m.strike(10, 0, "10:00 AM", 12000.0));
     }
 }
