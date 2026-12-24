@@ -1194,6 +1194,17 @@ impl Renderer {
     }
 
     fn inside(&self, pill: Rect, radius: f32, draw: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.layer(pill, radius, 1.0, draw)
+    }
+
+    // everything drawn in it fades as one
+    fn layer(
+        &self,
+        pill: Rect,
+        radius: f32,
+        opacity: f32,
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         unsafe {
             let shape = self
                 .factory
@@ -1203,7 +1214,7 @@ impl Renderer {
                 geometricMask: ManuallyDrop::new(Some(shape.cast()?)),
                 maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                 maskTransform: Matrix3x2::identity(),
-                opacity: 1.0,
+                opacity,
                 opacityBrush: ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
@@ -1398,7 +1409,14 @@ impl Renderer {
         let t = arrive(f.open, THIRD.0, THIRD.1);
         let o = f.opacity * t * f.weather;
         let row = Rect::new(p.x + 24.0, p.y + 97.0 + 8.0 * (1.0 - t), p.w - 48.0, 22.0);
-        self.sky(*weather, (row.x + 11.0, row.y + 11.0), o)?;
+        let middle = (row.x + 11.0, row.y + 11.0);
+        if o < 1.0 {
+            // the parts overlap
+            let place = Rect::new(row.x - 4.0, row.y - 4.0, 30.0, 30.0);
+            self.layer(place, 0.0, o, || self.sky(*weather, middle, 1.0))?;
+        } else {
+            self.sky(*weather, middle, 1.0)?;
+        }
         let words = Rect::new(row.x + 32.0, row.y, 170.0, row.h);
         let label = f.model.weather_text();
         self.text(&label, words, 14.0, BOLD, LEFT, WHITE, o)?;
