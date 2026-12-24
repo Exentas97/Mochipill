@@ -1,5 +1,3 @@
-//! Spring animation used for every size and opacity change.
-
 use crate::layout::Rect;
 
 const STEP: f32 = 1.0 / 240.0;
@@ -14,12 +12,10 @@ pub struct Spring {
 }
 
 impl Spring {
-    /// Slightly under-damped: settles quickly, with a barely visible overshoot.
     pub fn fluid(value: f32) -> Self {
         Self::new(value, 250.0, 27.0)
     }
 
-    /// Critically damped: never overshoots. Used for opacity.
     pub fn smooth(value: f32) -> Self {
         Self::new(value, 400.0, 40.0)
     }
@@ -34,7 +30,6 @@ impl Spring {
         }
     }
 
-    /// Advances by `dt` seconds. Long pauses are capped so the spring never explodes.
     pub fn step(&mut self, dt: f32) {
         let mut left = dt.clamp(0.0, 0.1);
         while left > 0.0 {
@@ -55,7 +50,6 @@ impl Spring {
     }
 }
 
-/// A rectangle that glides to a new place and size.
 #[derive(Clone, Copy, Debug)]
 pub struct RectSpring([Spring; 4]);
 
@@ -86,32 +80,24 @@ impl RectSpring {
     }
 }
 
-/// Seconds for the water to rise, glow and drain when a service connects.
 pub const POUR_LENGTH: f32 = 3.4;
-/// How far the surface can be from its average level, in pixels.
 const WAVE: f32 = 5.0;
 
-/// Starts and ends gently. Takes and returns 0 to 1.
 pub fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How full the island is, from 0 to 1, `t` seconds after a service connects.
 pub fn water_level(t: f32) -> f32 {
     ease((t - 0.15) / 1.25) * (1.0 - ease((t - 2.65) / 0.7))
 }
 
-/// Strength of the light around the full island, from 0 to 1.
 pub fn water_glow(t: f32) -> f32 {
     ease((t - 1.15) / 0.35) * (1.0 - ease((t - 2.35) / 0.4))
 }
 
-/// Height of the water surface in `island`, at `x` from 0 (left) to 1 (right).
-/// Fully clear of the island when empty and when full.
 pub fn water_surface(island: Rect, x: f32, t: f32, phase: f32) -> f32 {
     let ripple = 0.32 * (x * 9.0 + t * 6.5 + phase).sin() + 0.18 * (x * 17.0 - t * 8.0).sin();
-    // Tips from side to side, and calms down as it fills.
     let slosh = 0.5 * (x * 2.0 - 1.0) * (t * 5.5 + phase * 0.3).cos() / (1.0 + t);
     let empty = island.y + island.h + WAVE;
     empty - water_level(t) * (island.h + 2.0 * WAVE) + WAVE * (ripple + slosh)

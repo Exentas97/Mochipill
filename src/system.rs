@@ -1,5 +1,3 @@
-//! Small wrappers around the Windows APIs the island reads from.
-
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -23,13 +21,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::model::Battery;
 
-/// Seconds since the app started.
 pub fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-/// Current time in the user's own format, for example `9:41 PM` or `21:41`.
 pub fn time_text() -> String {
     let mut buffer = [0u16; 64];
     let len = unsafe {
@@ -44,7 +40,6 @@ pub fn time_text() -> String {
     from_wide(&buffer, len)
 }
 
-/// Current date in the user's language, for example `Friday, 25 December`.
 pub fn date_text() -> String {
     let mut buffer = [0u16; 128];
     let len = unsafe {
@@ -60,12 +55,10 @@ pub fn date_text() -> String {
     from_wide(&buffer, len)
 }
 
-/// `len` includes the terminating null, and is 0 on failure.
 fn from_wide(buffer: &[u16], len: i32) -> String {
     String::from_utf16_lossy(&buffer[..(len.max(1) - 1) as usize])
 }
 
-/// `None` on a computer without a battery.
 pub fn battery() -> Option<Battery> {
     const NO_BATTERY: u8 = 128;
     const UNKNOWN: u8 = 255;
@@ -91,7 +84,6 @@ pub fn memory_load() -> f32 {
     }
 }
 
-/// Measures CPU use between two calls to `sample`.
 #[derive(Default)]
 pub struct CpuMeter {
     idle: u64,
@@ -102,7 +94,7 @@ impl CpuMeter {
     pub fn sample(&mut self) -> Option<f32> {
         let (mut idle, mut kernel, mut user) = Default::default();
         unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
-        // Kernel time already includes idle time.
+        // kernel time already has idle in it
         Some(self.update(ticks(idle), ticks(kernel) + ticks(user)))
     }
 
@@ -122,8 +114,6 @@ fn ticks(t: FILETIME) -> u64 {
     u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)
 }
 
-/// True when another app covers the whole monitor the island is on, such as a
-/// game or a full-screen video.
 pub fn fullscreen_app_on(monitor: HMONITOR, own: HWND) -> bool {
     unsafe {
         let window = GetForegroundWindow();
@@ -136,7 +126,7 @@ pub fn fullscreen_app_on(monitor: HMONITOR, own: HWND) -> bool {
         let mut class = [0u16; 64];
         let len = GetClassNameW(window, &mut class).max(0) as usize;
         let class = String::from_utf16_lossy(&class[..len]);
-        // The desktop itself also covers the whole monitor.
+        // the desktop is full screen too
         if class == "Progman" || class == "WorkerW" {
             return false;
         }

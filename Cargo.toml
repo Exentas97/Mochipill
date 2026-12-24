@@ -17,8 +17,7 @@ name = "island"
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
 
-# Kept at 0.58: from 0.59 on, building with the GNU toolchain needs a separate
-# dlltool and assembler, which would make setup harder for contributors.
+# 0.59+ does not build on the GNU toolchain without dlltool
 [dependencies.windows]
 version = "0.58"
 features = [

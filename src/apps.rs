@@ -1,7 +1,3 @@
-//! Notices when Spotify or YouTube is open.
-//!
-//! Only window titles and program names are looked at, and nothing is kept.
-
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE};
 use windows::Win32::System::Threading::{
@@ -13,10 +9,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::model::Service;
 
-/// The services that have a window open right now.
 pub fn open_services() -> Vec<Service> {
     let mut found = Vec::new();
-    // Fails only if the desktop is unavailable, for example on the lock screen.
     let _ = unsafe {
         EnumWindows(
             Some(visit),
@@ -27,7 +21,6 @@ pub fn open_services() -> Vec<Service> {
 }
 
 extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
-    // SAFETY: `open_services` passes a vector that outlives the enumeration.
     let found = unsafe { &mut *(found.0 as *mut Vec<Service>) };
     if let Some(service) = service_of(window) {
         if !found.contains(&service) {
@@ -51,11 +44,10 @@ fn service_of(window: HWND) -> Option<Service> {
     if is_youtube(&String::from_utf16_lossy(&title[..len])) {
         return Some(Service::YouTube);
     }
-    // Spotify's title is the current song, so go by the program instead.
+    // window title is the song name, so check the exe
     is_spotify(&program(window)?).then_some(Service::Spotify)
 }
 
-/// Full path of the program that owns a window.
 fn program(window: HWND) -> Option<String> {
     let mut path = [0u16; 512];
     let mut len = path.len() as u32;
@@ -80,8 +72,6 @@ fn is_spotify(program: &str) -> bool {
     name.eq_ignore_ascii_case("spotify.exe")
 }
 
-/// Whether a browser window's title says that its current tab is on YouTube,
-/// for example `(3) Some video - YouTube - Google Chrome`.
 fn is_youtube(title: &str) -> bool {
     const BROWSERS: [&str; 8] = [
         "Google Chrome",
@@ -93,13 +83,12 @@ fn is_youtube(title: &str) -> bool {
         "Zen Browser",
         "Chromium",
     ];
-    // Edge puts an invisible character in its own name.
+    // edge hides a zero width space in its own name
     let title = title.replace('\u{200b}', "").replace(" \u{2014} ", " - ");
     let mut parts = title.rsplit(" - ");
     if !parts.next().is_some_and(|name| BROWSERS.contains(&name)) {
         return false;
     }
-    // Edge can add the profile name before its own, so look at two parts there.
     let depth = if title.ends_with("Microsoft Edge") {
         2
     } else {
@@ -108,8 +97,6 @@ fn is_youtube(title: &str) -> bool {
     parts.take(depth).any(is_youtube_page)
 }
 
-/// The site name on its own, or with what browsers add around it: an unread
-/// count in front, or the number of other tabs behind.
 fn is_youtube_page(part: &str) -> bool {
     let part = match part.split_once(") ") {
         Some((count, rest)) if count.starts_with('(') => rest,

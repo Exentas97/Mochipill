@@ -1,7 +1,5 @@
 #![windows_subsystem = "windows"]
 
-//! The window, its input, and the loop that ties everything together.
-
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -45,10 +43,8 @@ const WM_WAKE: u32 = WM_APP + 1;
 const MENU_STARTUP: usize = 1;
 const MENU_QUIT: usize = 2;
 const MENU_TIMER: usize = 1;
-/// Milliseconds between frames while the menu is open.
 const MENU_WAIT: u32 = 10;
 
-/// Milliseconds between frames when nothing is changing size.
 const IDLE_WAIT: u32 = 500;
 const BARS_WAIT: u32 = 33;
 const POINTER_WAIT: u32 = 50;
@@ -62,8 +58,7 @@ enum Event {
 }
 
 thread_local! {
-    /// Filled by the window procedure and handled by the main loop, so app
-    /// state is never touched while Windows is calling into us.
+    // window_proc can run in the middle of anything, so it only queues
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
@@ -79,7 +74,6 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             return LRESULT(0);
         }
         WM_TIMER => {
-            // Errors are not lost: the main loop hits them again on its next frame.
             let _ = frame();
             return LRESULT(0);
         }
@@ -93,7 +87,6 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     LRESULT(0)
 }
 
-/// Where the window sits, in physical pixels.
 struct Placement {
     monitor: HMONITOR,
     dpi: u32,
@@ -150,7 +143,6 @@ struct App {
 
 impl App {
     fn new(hwnd: HWND, place: Placement) -> Result<Self> {
-        // HWND is not Send, but posting to it from another thread is allowed.
         let raw = hwnd.0 as isize;
         let wake = move || unsafe {
             let _ = PostMessageW(HWND(raw as *mut _), WM_WAKE, WPARAM(0), LPARAM(0));
@@ -182,7 +174,6 @@ impl App {
         })
     }
 
-    /// Pointer position relative to the window, in device-independent pixels.
     fn pointer(&self) -> Option<(f32, f32)> {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p) }.ok()?;
@@ -205,7 +196,7 @@ impl App {
                 self.model.media = self.media.current();
                 self.model.set_volume(self.audio.volume(), now);
             }
-            Event::PointerMoved => {} // `tick` reads the position
+            Event::PointerMoved => {}
             Event::Click => self.click(now),
             Event::DisplayChanged => {
                 self.place = Placement::on_primary_monitor()?;
@@ -217,7 +208,7 @@ impl App {
 
     fn click(&mut self, now: f64) {
         let Some(point) = self.pointer() else { return };
-        // The glow around the island also receives clicks.
+        // the glow catches clicks too
         if !self.pill().contains(point) {
             return;
         }
@@ -232,7 +223,6 @@ impl App {
             Some(Control::Previous) => Command::Previous,
             Some(Control::Next) => Command::Next,
             Some(Control::PlayPause) => {
-                // Show the change at once; the next refresh confirms it.
                 media.position = media.position_at(now);
                 media.sampled_at = now;
                 media.playing = !media.playing;
@@ -248,7 +238,6 @@ impl App {
         self.media.send(command);
     }
 
-    /// Things that change rarely: clock, battery, stats, full-screen apps.
     fn slow_checks(&mut self, now: f64) {
         self.next_slow_check = now + 1.0;
         let time = system::time_text();
@@ -263,7 +252,6 @@ impl App {
             self.dirty = true;
         }
         self.model.set_services(&apps::open_services(), now);
-        // Sampled continuously so the number is ready when the island opens.
         self.model.stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
@@ -279,8 +267,6 @@ impl App {
         }
     }
 
-    /// Updates and draws one frame. Returns how long to wait before the next
-    /// one, or `None` to continue on the next screen refresh.
     fn tick(&mut self) -> Result<Option<u32>> {
         let now = system::now();
         let dt = (now - self.last_frame) as f32;
@@ -320,7 +306,6 @@ impl App {
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
         if self.visible && (live || self.dirty) {
             self.present(pointer, now)?;
-            // Keep drawing until a change of cover has finished.
             self.dirty = self.renderer.fading(now);
         }
         Ok(match () {
@@ -332,8 +317,6 @@ impl App {
         })
     }
 
-    /// Moves the cover and sound bars to their place in `view`. They glide from
-    /// one view to the next, and only fade if the other view does not show them.
     fn place_artwork(&mut self, view: View) {
         let (Some(cover), Some(bars)) = (layout::cover(view), layout::bars(view)) else {
             self.art_opacity.target = 0.0;
@@ -387,11 +370,8 @@ impl App {
     }
 }
 
-/// Handles waiting input and draws. Returns how long to wait before the next
-/// frame, or `None` to continue on the next screen refresh.
 fn frame() -> Result<Option<u32>> {
     APP.with(|app| {
-        // Already borrowed if Windows called back into us during a frame.
         let Ok(mut app) = app.try_borrow_mut() else {
             return Ok(Some(IDLE_WAIT));
         };
@@ -415,10 +395,6 @@ fn hold_open(held: bool) {
     });
 }
 
-/// Shows the right-click menu and waits for a choice.
-///
-/// Windows runs its own message loop until the menu closes, so the main loop is
-/// paused. A timer draws the frames meanwhile, which needs `APP` to be free.
 fn show_menu(hwnd: HWND) {
     let startup = system::starts_with_windows();
     let chosen = unsafe {
@@ -434,7 +410,6 @@ fn show_menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
-        // Without this the menu would stay open after clicking elsewhere.
         let _ = SetForegroundWindow(hwnd);
         hold_open(true);
         SetTimer(hwnd, MENU_TIMER, MENU_WAIT, None);
@@ -485,7 +460,6 @@ fn create_window() -> Result<HWND> {
 
 fn main() -> Result<()> {
     unsafe {
-        // Held until the process ends, so a second copy exits straight away.
         let _single = CreateMutexW(None, false, w!("Mochipill.SingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());

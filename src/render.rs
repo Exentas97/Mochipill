@@ -1,8 +1,3 @@
-//! Draws the island into an in-memory bitmap with Direct2D.
-//!
-//! Software rendering is deliberate: the picture is tiny, and skipping the GPU
-//! driver keeps memory use low.
-
 use std::mem::ManuallyDrop;
 
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
@@ -66,37 +61,30 @@ const RIGHT: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_TRAILING;
 const NORMAL: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT_NORMAL;
 const BOLD: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT_SEMI_BOLD;
 
-/// Glyphs shared by Segoe Fluent Icons and Segoe MDL2 Assets.
 mod icon {
     pub const VOLUME: &str = "\u{E767}";
     pub const MUTE: &str = "\u{E74F}";
     pub const MUSIC: &str = "\u{E8D6}";
 }
 
-/// Text this large uses the display cut of the font and tighter spacing.
 const DISPLAY_SIZE: f32 = 18.0;
 
-/// Everything needed to draw one picture.
 pub struct Frame<'a> {
     pub model: &'a Model,
     pub view: View,
     pub width: f32,
     pub height: f32,
-    /// Opacity of the contents, which fade in after the view changes.
     pub opacity: f32,
-    /// The cover and sound bars move between views, so they are placed separately.
     pub cover: Rect,
     pub bars: Rect,
     pub art_opacity: f32,
     pub now: f64,
-    /// Current loudness, 0.0 to 1.0.
     pub level: f32,
     pub time: &'a str,
     pub date: &'a str,
     pub pointer: Option<(f32, f32)>,
 }
 
-/// Seconds for one cover and its colour to give way to the next.
 const COVER_FADE: f64 = 0.35;
 
 struct Cover {
@@ -116,12 +104,10 @@ pub struct Renderer {
     text_font: PCWSTR,
     display_font: PCWSTR,
     cover: Option<Cover>,
-    /// The cover being faded out, and when that started.
     old_cover: Option<Cover>,
     cover_changed: f64,
 }
 
-/// A device context with a 32-bit bitmap selected into it.
 struct Canvas {
     dc: HDC,
     bitmap: HBITMAP,
@@ -137,7 +123,7 @@ impl Canvas {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: width,
-                biHeight: -height, // negative: first row is the top one
+                biHeight: -height, // top row first
                 biPlanes: 1,
                 biBitCount: 32,
                 ..Default::default()
@@ -178,7 +164,6 @@ impl Drop for Canvas {
 }
 
 impl Renderer {
-    /// COM must already be initialised on this thread.
     pub fn new(dpi: u32) -> Result<Self> {
         let scale = dpi as f32 / 96.0;
         let canvas = Canvas::new(
@@ -238,16 +223,12 @@ impl Renderer {
         self.canvas.dc
     }
 
-    /// Size in physical pixels.
     pub fn size(&self) -> (i32, i32) {
         (self.canvas.width, self.canvas.height)
     }
 
-    /// The last picture as premultiplied BGRA, top row first.
     pub fn pixels(&self) -> &[u8] {
         let len = self.canvas.width as usize * self.canvas.height as usize * 4;
-        // SAFETY: the bitmap owns `len` bytes for as long as `self.canvas` lives,
-        // and GdiFlush finishes any pending drawing into it.
         unsafe {
             let _ = GdiFlush();
             std::slice::from_raw_parts(self.canvas.bits, len)
@@ -268,7 +249,6 @@ impl Renderer {
             self.d2d_target.Clear(Some(&color([0.0; 4], 1.0)));
         }
         let drawn = self.draw_island(frame);
-        // EndDraw must run even if drawing failed.
         unsafe { self.d2d_target.EndDraw(None, None) }?;
         drawn
     }
@@ -297,7 +277,6 @@ impl Renderer {
         .and_then(|()| self.artwork(f));
         unsafe { self.d2d_target.PopAxisAlignedClip() };
         drawn?;
-        // Half-pixel inset keeps the hairline crisp.
         let edge = Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0);
         unsafe {
             self.d2d_target.DrawRoundedRectangle(
@@ -310,14 +289,11 @@ impl Renderer {
         Ok(())
     }
 
-    /// Light from the cover, spreading into the black around it.
     fn glow(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        // Without a cover colour the light fades to black, which shows nothing.
         let [r, g, b] = self.accent(f.now, [0.0; 3]);
         if f.art_opacity == 0.0 || [r, g, b] == [0.0; 3] {
             return Ok(());
         }
-        // 0 for the small cover in the pill, 1 for the large one in the player.
         let grown = ((f.cover.w - 24.0) / 42.0).clamp(0.0, 1.0);
         let between = |small: f32, large: f32| small + (large - small) * grown;
         let (rx, ry) = (between(90.0, 250.0), between(60.0, 190.0));
@@ -353,7 +329,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// Colour of the cover, on its way from the previous one during a change.
     fn accent(&self, now: f64, fallback: [f32; 3]) -> [f32; 3] {
         let of = |cover: &Option<Cover>| cover.as_ref().and_then(|c| c.accent).unwrap_or(fallback);
         let new = of(&self.cover);
@@ -365,7 +340,6 @@ impl Renderer {
         std::array::from_fn(|i| old[i] + (new[i] - old[i]) * t)
     }
 
-    /// Whether a change of cover is still in progress.
     pub fn fading(&self, now: f64) -> bool {
         now - self.cover_changed < COVER_FADE
     }
@@ -374,16 +348,13 @@ impl Renderer {
         ease(((now - self.cover_changed) / COVER_FADE) as f32)
     }
 
-    /// The cover and the sound bars.
     fn artwork(&self, f: &Frame) -> Result<()> {
         let Some(media) = f.model.media.as_ref().filter(|_| f.art_opacity > 0.0) else {
             return Ok(());
         };
-        // Corners grow with the picture: 7 px in the pill, 15 px in the player.
         let radius = 7.0 + (f.cover.w - 24.0) * 8.0 / 42.0;
         if self.fading(f.now) {
             let t = self.fade(f.now);
-            // A picture hides the one below it, but the placeholder does not.
             let covers = self.cover.as_ref().is_some_and(|c| c.bitmap.is_some());
             let old = if covers { 1.0 } else { 1.0 - t };
             self.cover(&self.old_cover, f.cover, radius, f.art_opacity * old)?;
@@ -457,16 +428,13 @@ impl Renderer {
         let after = Rect::new(line.x + label_width + GAP, p.y, width, p.h);
         self.text(&percent, after, SIZE, BOLD, LEFT, tint, f.opacity)?;
 
-        // The light runs out to the current charge as the notice fades in.
         let charge = f32::from(battery.percent) / 100.0 * f.opacity;
         self.edge_light(layout::pill(f.width, f.height), charge, tint, f.opacity)
     }
 
-    /// A line of light along the lower edge, over a faint full-length track.
     fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
         let [r, g, b, _] = tint;
         let stroke = |width: f32, fraction: f32, color: Color| -> Result<()> {
-            // Kept fully inside the island: anything outside would catch clicks.
             let points: Vec<_> = layout::lower_edge(pill, width / 2.0, fraction)
                 .into_iter()
                 .map(|(x, y)| point(x, y))
@@ -474,7 +442,6 @@ impl Renderer {
             self.line_through(&points, width, color, opacity)
         };
         stroke(1.8, 1.0, TRACK)?;
-        // Many faint strokes, each a little narrower, read as one smooth glow.
         for i in 0..14 {
             stroke(13.0 - i as f32 * 0.75, value, [r, g, b, 0.03])?;
         }
@@ -502,12 +469,10 @@ impl Renderer {
         Ok(())
     }
 
-    /// A service was opened: its logo and name, over the rising water.
     fn connected(&self, f: &Frame, p: Rect) -> Result<()> {
         let Some((service, t)) = f.model.connected(f.now) else {
             return Ok(());
         };
-        // Each part arrives a moment after the one before it.
         let arrive = |delay: f32| ease((t - delay) / 0.45);
         let logo = arrive(0.05);
         let center = (p.x + 24.0, p.y + p.h / 2.0);
@@ -523,8 +488,6 @@ impl Renderer {
         self.text("Connected", at, 13.0, NORMAL, RIGHT, tint, status)
     }
 
-    /// Simple white versions of the logos, drawn on a 24 by 24 grid. The mark
-    /// inside is dark, so it reads on black and on the coloured water.
     fn logo(&self, service: Service, center: (f32, f32), size: f32, opacity: f32) -> Result<()> {
         let scale = size / 24.0;
         let at =
@@ -535,7 +498,6 @@ impl Renderer {
                 let corner = at(0.5, 0.5);
                 let disc = Rect::new(corner.x, corner.y, 23.0 * scale, 23.0 * scale);
                 self.fill(disc, disc.w / 2.0, WHITE, opacity)?;
-                // Start, control point and end of each curve, and its thickness.
                 for (a, b, c, width) in [
                     ((5.3, 8.5), (12.6, 6.2), (18.9, 9.9), 2.2),
                     ((5.9, 12.2), (12.3, 10.3), (17.6, 13.4), 1.9),
@@ -564,14 +526,12 @@ impl Renderer {
         }
     }
 
-    /// The service being announced, while its water is on screen.
     fn pouring(&self, f: &Frame) -> Option<(Service, f32)> {
         f.model
             .connected(f.now)
             .filter(|_| f.view == View::Connected)
     }
 
-    /// Light around the island while it is full of water.
     fn halo(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
         let Some((service, t)) = self.pouring(f) else {
             return Ok(());
@@ -581,7 +541,6 @@ impl Renderer {
             return Ok(());
         }
         let [[r, g, b, _], _] = water_colors(service);
-        // Stays within the gap above the island, so the top is not cut off.
         const STEPS: i32 = 18;
         for i in 1..=STEPS {
             let grow = i as f32 / STEPS as f32 * (layout::TOP - 0.5);
@@ -597,7 +556,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// Water in the colour of the service, rising until it fills the island.
     fn water(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
         const COLUMNS: usize = 60;
         let Some((service, t)) = self.pouring(f) else {
@@ -656,7 +614,6 @@ impl Renderer {
             self.d2d_target.PushLayer(&layer, None);
             self.d2d_target.FillGeometry(&behind, &dim, None);
             self.d2d_target.FillGeometry(&body, &brush, None);
-            // Light catching the surface, and the whole island as it glows.
             let shine = self.line_through(&front, 1.2, WHITE, 0.45);
             let bright = self.fill(pill, radius, light, glow * 0.22);
             self.d2d_target.PopLayer();
@@ -704,7 +661,6 @@ impl Renderer {
                 f.pointer.and_then(|point| layout::hit(p, point)),
                 Some(Control::Seek(_))
             );
-            // A little thicker under the pointer, to show that it can be dragged to.
             let grow = if seeking && media.can_seek { 2.0 } else { 0.0 };
             let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
             self.meter(line, media.progress_at(f.now), WHITE, o)?;
@@ -724,7 +680,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// Playback symbols with soft corners, drawn on a 22 by 22 grid.
     fn control(&self, control: Control, playing: bool, r: Rect, opacity: f32) -> Result<()> {
         let size = if control == Control::PlayPause {
             29.0
@@ -767,7 +722,6 @@ impl Renderer {
         self.soft_polygon(&triangle, &brush, 1.6 * scale)
     }
 
-    /// A filled shape with corners rounded by a line of the given width.
     fn soft_polygon(
         &self,
         points: &[D2D_POINT_2F],
@@ -795,7 +749,6 @@ impl Renderer {
         }
     }
 
-    /// Sound bars that follow the real output level.
     fn bars(&self, f: &Frame, media: &Media) -> Result<()> {
         const COUNT: usize = 5;
         let [r, g, b] = self.accent(f.now, [1.0; 3]);
@@ -803,7 +756,6 @@ impl Renderer {
         let r = f.bars;
         let step = r.w / (COUNT as f32 - 0.5);
         let width = step / 2.0;
-        // Loudness is perceived roughly as the square root of the peak level.
         let level = if media.playing { f.level.sqrt() } else { 0.0 };
         for i in 0..COUNT {
             let phase = f.now as f32 * (5.0 + i as f32 * 1.3) + i as f32 * 1.7;
@@ -833,7 +785,6 @@ impl Renderer {
             return self.icon(icon::MUSIC, r, r.h * 0.5, GREY, opacity);
         };
         unsafe {
-            // Scale to cover the square, cropping the longer side evenly.
             let size = bitmap.GetSize();
             let scale = r.w / size.width.min(size.height);
             let transform = Matrix3x2 {
@@ -859,13 +810,11 @@ impl Renderer {
         Ok(())
     }
 
-    /// Loads the current cover, and starts a fade if it replaces one on screen.
     fn update_cover(&mut self, f: &Frame) {
         let art = f.model.media.as_ref().and_then(|m| m.art.as_ref());
         if art.map(|a| a.id) != self.cover.as_ref().map(|c| c.id) {
             let new = art.map(|art| self.load_cover(art));
             self.old_cover = std::mem::replace(&mut self.cover, new);
-            // While the artwork itself is still fading in, there is nothing to fade from.
             self.cover_changed = if f.art_opacity > 0.5 {
                 f.now
             } else {
@@ -878,7 +827,6 @@ impl Renderer {
     }
 
     fn load_cover(&self, art: &Art) -> Cover {
-        // A cover that cannot be decoded is remembered, so it is not retried every frame.
         let (bitmap, accent) = match self.decode(&art.bytes) {
             Ok((bitmap, accent)) => (Some(bitmap), accent),
             Err(_) => (None, None),
@@ -891,7 +839,6 @@ impl Renderer {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<(ID2D1Bitmap, Option<[f32; 3]>)> {
-        /// Enough for the 66 px cover at 200% scaling.
         const SHORT_SIDE: f32 = 132.0;
         unsafe {
             let stream = self.wic.CreateStream()?;
@@ -970,7 +917,6 @@ impl Renderer {
         self.write(font, text, r, size, weight, align, tint, opacity)
     }
 
-    /// One line, vertically centred in `r`, shortened with an ellipsis if needed.
     #[allow(clippy::too_many_arguments)]
     fn write(
         &self,
@@ -1096,7 +1042,6 @@ fn first_installed(dwrite: &IDWriteFactory, names: &[PCWSTR]) -> Result<PCWSTR> 
             }
         }
     }
-    // DirectWrite falls back to a default font if this one is missing too.
     Ok(names[names.len() - 1])
 }
 
@@ -1116,8 +1061,6 @@ fn color([r, g, b, a]: Color, opacity: f32) -> D2D1_COLOR_F {
     }
 }
 
-/// Colour of the water near the surface and at the bottom. Dark enough for
-/// white text to stay readable.
 fn water_colors(service: Service) -> [Color; 2] {
     match service {
         Service::Spotify => [[0.11, 0.73, 0.33, 1.0], [0.02, 0.36, 0.16, 1.0]],

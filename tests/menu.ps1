@@ -1,5 +1,3 @@
-# Checks that the island keeps animating while its right-click menu is open.
-# Used by CI. It moves the pointer, so avoid running it while you are working.
 param([Parameter(Mandatory)] [string] $Exe)
 $ErrorActionPreference = 'Stop'
 
@@ -22,10 +20,10 @@ function Confirm-That($what, $ok) {
     Write-Host "ok: $what"
 }
 
+# moves the mouse!
 [void][Native]::SetProcessDPIAware()
 $scale = [Native]::GetDpiForSystem() / 96
 $middle = [Native]::GetSystemMetrics(0) / 2
-# Covered by the island only when it is open. Its window ignores clear pixels.
 $probe = New-Object Native+Point
 $probe.X = $middle - 140 * $scale
 $probe.Y = 55 * $scale

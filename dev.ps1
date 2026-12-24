@@ -1,21 +1,18 @@
-# Live preview: runs Mochipill, and rebuilds and restarts it after every change.
-#     powershell -ExecutionPolicy Bypass -File dev.ps1
-# Press Ctrl+C to stop.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-# Without the Visual C++ linker, use the GNU toolchain if it is installed.
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $linker = if (Test-Path $vswhere) {
     & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 }
 $gnu = 'stable-x86_64-pc-windows-gnu'
+# no visual c++? use gnu
 if (-not $linker -and -not $env:RUSTUP_TOOLCHAIN -and ((rustup toolchain list) -match $gnu)) {
     $env:RUSTUP_TOOLCHAIN = $gnu
 }
 
-# The preview runs from a copy, because Windows locks an exe while it is running.
 $built = 'target\release\mochipill.exe'
+# windows locks a running exe, so run a copy
 $copy = 'target\preview\mochipill.exe'
 New-Item -ItemType Directory -Force (Split-Path $copy) | Out-Null
 
@@ -24,7 +21,6 @@ function Get-Snapshot {
     ($files | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
 }
 function Stop-App {
-    # Only one island can run at a time, so this includes an installed copy.
     Get-Process mochipill -ErrorAction SilentlyContinue | ForEach-Object {
         Stop-Process $_ -Force
         $_.WaitForExit(5000) | Out-Null

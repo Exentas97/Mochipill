@@ -1,11 +1,7 @@
-//! Sizes and hit testing, in device-independent pixels.
-
 use crate::model::View;
 
-/// The transparent window the island is drawn into.
 pub const CANVAS_W: f32 = 400.0;
 pub const CANVAS_H: f32 = 204.0;
-/// Gap between the top of the screen and the island.
 pub const TOP: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,14 +39,11 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
     }
 }
 
-/// The island's shape once a view has finished opening. Contents are placed in
-/// this, so they stay still while the island grows around them.
 pub fn target(view: View, has_battery: bool) -> Rect {
     let (w, h) = size(view, has_battery);
     pill(w, h)
 }
 
-/// Where the cover art goes, in views that show it.
 pub fn cover(view: View) -> Option<Rect> {
     let p = target(view, false);
     match view {
@@ -60,7 +53,6 @@ pub fn cover(view: View) -> Option<Rect> {
     }
 }
 
-/// Where the sound bars go, in views that show them.
 pub fn bars(view: View) -> Option<Rect> {
     let p = target(view, false);
     match view {
@@ -78,8 +70,6 @@ pub fn corner_radius(h: f32) -> f32 {
     (h / 2.0).min(38.0)
 }
 
-/// Points along the lower edge of the island, from the left side, around the
-/// bottom and up to the right side. `fraction` says how much of it to cover.
 pub fn lower_edge(pill: Rect, inset: f32, fraction: f32) -> Vec<(f32, f32)> {
     use std::f32::consts::{FRAC_PI_2, PI};
     const STEPS: usize = 24;
@@ -118,13 +108,11 @@ pub enum Control {
     Previous,
     PlayPause,
     Next,
-    /// Fraction of the track, 0.0 to 1.0.
     Seek(f32),
 }
 
 const BUTTON: f32 = 44.0;
 
-/// Previous, play/pause and next, left to right.
 pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {
     let y = pill.y + 128.0;
     let at = |dx: f32| Rect::new(pill.center_x() + dx - BUTTON / 2.0, y, BUTTON, BUTTON);
@@ -135,7 +123,6 @@ pub fn buttons(pill: Rect) -> [(Control, Rect); 3] {
     ]
 }
 
-/// The visible progress line.
 pub fn progress_bar(pill: Rect) -> Rect {
     Rect::new(pill.x + 22.0, pill.y + 104.0, pill.w - 44.0, 5.0)
 }
@@ -145,7 +132,6 @@ pub fn hit(pill: Rect, point: (f32, f32)) -> Option<Control> {
         return Some(control);
     }
     let bar = progress_bar(pill);
-    // The line is thin, so accept clicks a little above and below it.
     let target = Rect::new(bar.x, bar.y - 6.0, bar.w, bar.h + 12.0);
     target
         .contains(point)

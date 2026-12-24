@@ -1,5 +1,3 @@
-; Inno Setup script. Run it through build.ps1, which supplies the defines.
-
 #ifndef AppVersion
   #error AppVersion is not set. Use installer\build.ps1.
 #endif
@@ -10,18 +8,16 @@
 #define Repo "https://github.com/Exentas97/Mochipill"
 
 [Setup]
-; Never change AppId: Windows uses it to recognise updates.
+; never change this, updates depend on it
 AppId={{7D0C5B0E-3B0F-4E0B-9C55-6B1A2F9D4E71}
 AppName=Mochipill
 AppVersion={#AppVersion}
 AppVerName=Mochipill {#AppVersion}
-; Shown in the file details of the installer itself.
 VersionInfoVersion={#AppVersion}
 AppPublisher=Redwan Rahat (Exentas)
 AppPublisherURL={#Repo}
 AppSupportURL={#Repo}/issues
 AppUpdatesURL={#Repo}/releases
-; Installs for the current user only, so no administrator prompt.
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\Mochipill
 DisableProgramGroupPage=yes
@@ -29,7 +25,6 @@ DisableDirPage=auto
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; The code below closes a running copy.
 CloseApplications=no
 SetupIconFile=mochipill.ico
 UninstallDisplayIcon={app}\mochipill.ico
@@ -53,7 +48,6 @@ Name: "{autoprograms}\Mochipill"; Filename: "{app}\mochipill.exe"; IconFilename:
 Name: "{autodesktop}\Mochipill"; Filename: "{app}\mochipill.exe"; IconFilename: "{app}\mochipill.ico"; Tasks: desktopicon
 
 [Registry]
-; The same value the app's own "Start with Windows" menu item uses.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Mochipill"; ValueData: """{app}\mochipill.exe"""; Tasks: startup
 
 [Run]
@@ -64,7 +58,6 @@ const
   WM_CLOSE = $0010;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 
-{ Asks a running copy to quit, wherever it was started from, and waits for it. }
 function CloseRunningApp(): Boolean;
 var
   Wnd: HWND;
@@ -97,8 +90,6 @@ begin
       mbError, MB_OK, IDOK);
 end;
 
-{ Startup may have been turned on from the app's menu, so check it here too,
-  but leave it alone if it belongs to a copy in another folder. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: String;

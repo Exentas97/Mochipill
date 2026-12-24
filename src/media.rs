@@ -1,6 +1,3 @@
-//! Reads and controls whatever is playing, through the same Windows service the
-//! volume flyout uses. Works with Spotify, browsers, VLC and most other players.
-
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -19,11 +16,9 @@ use crate::model::{Art, Media};
 use crate::system::now;
 
 const POLL: Duration = Duration::from_millis(1000);
-/// Players need a moment to react before a command shows up in their state.
 const AFTER_COMMAND: Duration = Duration::from_millis(150);
 const MAX_ART_BYTES: u64 = 16 * 1024 * 1024;
 const TICKS_PER_SECOND: f64 = 10_000_000.0;
-/// Seconds between the Windows epoch (1601) and the Unix epoch (1970).
 const EPOCH_GAP: f64 = 11_644_473_600.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,7 +26,6 @@ pub enum Command {
     Previous,
     PlayPause,
     Next,
-    /// Seconds from the start.
     Seek(f64),
 }
 
@@ -41,7 +35,6 @@ pub struct MediaWatcher {
 }
 
 impl MediaWatcher {
-    /// Starts the watcher. `wake` is called after every refresh that has or had media.
     pub fn start(wake: impl Fn() + Send + 'static) -> Self {
         let state = Arc::new(Mutex::new(None));
         let (commands, receiver) = channel();
@@ -116,13 +109,11 @@ fn read(session: &Session, art: &mut ArtCache) -> Result<Media> {
     })
 }
 
-/// How many seconds ago the player reported its position.
 fn age(updated: i64) -> f64 {
     let unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());
     let age = unix + EPOCH_GAP - updated as f64 / TICKS_PER_SECOND;
-    // Some players never fill this in; treat nonsense as "just now".
     if updated > 0 && (0.0..86_400.0).contains(&age) {
         age
     } else {
@@ -143,8 +134,6 @@ fn execute(session: &Session, command: Command) -> Result<bool> {
     }
 }
 
-/// Downloads cover art once per track. Players often publish it a little after
-/// the title, and may show the old cover at first, so check a few times.
 #[derive(Default)]
 struct ArtCache {
     track: Option<(String, String)>,

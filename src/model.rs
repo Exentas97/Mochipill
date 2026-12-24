@@ -1,36 +1,26 @@
-//! What the island knows, and which view it should show.
-//!
-//! Times are seconds on the app's own clock (see `system::now`).
-
 use std::sync::Arc;
 
 use crate::anim::POUR_LENGTH;
 
-/// Ignore the pointer until it has rested this long, so crossing the island
-/// on the way to a browser tab does not open it.
+// seconds
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
 const VOLUME_NOTICE: f64 = 1.6;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
-/// Changing tabs hides YouTube from us, so coming back to it soon is not news.
+// switching tabs looks the same as closing youtube
 const YOUTUBE_REST: f64 = 60.0;
-/// Spotify replaces its window while starting.
+// spotify swaps its window while loading
 const SPOTIFY_REST: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
-    /// Small pill with the time.
     Clock,
-    /// Small pill with the current track.
     Media,
     Volume,
     Power,
-    /// A service was just opened.
     Connected,
-    /// Expanded, nothing playing.
     Dashboard,
-    /// Expanded, with media controls.
     Player,
 }
 
@@ -41,7 +31,6 @@ pub struct Media {
     pub playing: bool,
     pub position: f64,
     pub duration: f64,
-    /// When `position` was measured.
     pub sampled_at: f64,
     pub can_seek: bool,
     pub art: Option<Arc<Art>>,
@@ -50,7 +39,6 @@ pub struct Media {
 #[derive(Debug, PartialEq)]
 pub struct Art {
     pub id: u64,
-    /// The encoded image, as supplied by the player.
     pub bytes: Vec<u8>,
 }
 
@@ -99,7 +87,6 @@ impl Battery {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stats {
-    /// Both 0.0 to 1.0.
     pub cpu: f32,
     pub memory: f32,
 }
@@ -120,7 +107,6 @@ impl Service {
         }
     }
 
-    /// How long it must have been closed before opening it is announced again.
     fn rest(self) -> f64 {
         match self {
             Self::Spotify => SPOTIFY_REST,
@@ -136,10 +122,7 @@ pub struct Model {
     pub battery: Option<Battery>,
     pub stats: Stats,
     notice: Option<(View, f64)>,
-    /// The service last announced, and when.
     connected: Option<(Service, f64)>,
-    /// Since when each service has been closed, or `None` while it is open.
-    /// Empty before the first look.
     closed: Option<[Option<f64>; 2]>,
     pointer_inside: bool,
     pointer_changed_at: f64,
@@ -149,7 +132,7 @@ pub struct Model {
 
 impl Model {
     pub fn set_volume(&mut self, volume: Option<Volume>, now: f64) {
-        // The first reading is just the current state, not a change.
+        // first reading is not a change
         if let (Some(old), Some(new)) = (self.volume, volume) {
             if old.percent() != new.percent() || old.muted != new.muted {
                 self.notice = Some((View::Volume, now + VOLUME_NOTICE));
@@ -167,10 +150,8 @@ impl Model {
         self.battery = battery;
     }
 
-    /// Takes the services that are open now, and announces new ones.
     pub fn set_services(&mut self, open: &[Service], now: f64) {
         let Some(mut closed) = self.closed else {
-            // Whatever is open at the first look was there before us.
             let state = |service| (!open.contains(&service)).then_some(f64::NEG_INFINITY);
             self.closed = Some(Service::ALL.map(state));
             return;
@@ -195,13 +176,11 @@ impl Model {
         self.notice = Some((View::Connected, now + f64::from(POUR_LENGTH)));
     }
 
-    /// The service being announced, and for how many seconds it has been.
     pub fn connected(&self, now: f64) -> Option<(Service, f32)> {
         self.connected
             .map(|(service, since)| (service, (now - since) as f32))
     }
 
-    /// Keeps the island open wherever the pointer goes, while its menu is showing.
     pub fn hold(&mut self, held: bool) {
         self.held = held;
     }
@@ -218,12 +197,10 @@ impl Model {
         self.pointer_inside
     }
 
-    /// A click opens the island without waiting for the hover delay.
     pub fn expand(&mut self) {
         self.expanded = true;
     }
 
-    /// Applies hover delays and expires notices.
     pub fn tick(&mut self, now: f64) {
         let rested = now - self.pointer_changed_at;
         if self.pointer_inside && rested >= HOVER_IN {
@@ -240,7 +217,6 @@ impl Model {
         self.media.as_ref().is_some_and(|m| m.playing)
     }
 
-    /// True while a delay is running, so the caller must keep ticking.
     pub fn waiting(&self) -> bool {
         self.notice.is_some() || self.pointer_inside != self.expanded
     }
@@ -266,8 +242,6 @@ pub fn track_time(seconds: f64) -> String {
     }
 }
 
-/// Picks a readable accent from BGRA pixels: the average of the more colourful
-/// ones, brightened so it stands out on black. `None` for greyscale images.
 pub fn accent(bgra: &[u8]) -> Option<[f32; 3]> {
     let mut sum = [0.0f32; 3];
     let mut weight = 0.0f32;
@@ -444,7 +418,7 @@ mod tests {
         assert_eq!(accent(&[128, 128, 128, 255].repeat(16)), None);
         assert_eq!(accent(&[]), None);
         let mut image = [20, 20, 20, 255].repeat(12);
-        image.extend([0, 0, 200, 255].repeat(4)); // red, stored as BGRA
+        image.extend([0, 0, 200, 255].repeat(4));
         let [r, g, b] = accent(&image).unwrap();
         assert!(r > 0.9 && g < 0.4 && b < 0.4);
     }

@@ -1,7 +1,3 @@
-//! Renders every view to a PNG, using made-up data.
-//!
-//!     cargo run --example previews -- docs
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -75,7 +71,6 @@ fn main() -> Result<()> {
         ("player", View::Player, None),
     ] {
         model.battery = battery;
-        // Caught while the water is still rising.
         match name {
             "spotify" => model.announce(Service::Spotify, NOW - 0.85),
             "youtube" => model.announce(Service::YouTube, NOW - 0.85),
@@ -108,7 +103,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Writes the part of the canvas that contains the island.
 fn save(wic: &IWICImagingFactory, renderer: &Renderer, height: f32, file: &Path) -> Result<()> {
     let (width, _) = renderer.size();
     let rows = ((height + layout::TOP * 2.0) * DPI as f32 / 96.0) as u32;
@@ -139,7 +133,6 @@ fn save(wic: &IWICImagingFactory, renderer: &Renderer, height: f32, file: &Path)
     }
 }
 
-/// A gradient, as a 24-bit BMP file built in memory.
 fn sample_cover() -> Vec<u8> {
     const SIDE: u32 = 128;
     let data = SIDE * SIDE * 3;

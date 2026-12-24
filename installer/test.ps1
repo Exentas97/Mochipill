@@ -1,5 +1,3 @@
-# Installs, updates and uninstalls dist\mochipill-setup.exe, checking each step.
-# Used by CI. Refuses to run if Mochipill is already installed.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 

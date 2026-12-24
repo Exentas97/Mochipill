@@ -1,5 +1,3 @@
-# Builds dist\mochipill.exe and dist\mochipill-setup.exe.
-# Needs Inno Setup 6: https://jrsoftware.org/isinfo.php
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 

@@ -1,5 +1,3 @@
-//! Watches the default speaker: volume, mute and the live sound level.
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,7 +11,6 @@ use windows::Win32::System::Com::{
 
 use crate::model::Volume;
 
-/// The default device can change (headphones plugged in), so look it up again.
 const REOPEN: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
@@ -27,7 +24,6 @@ impl AudioState {
         *self.volume.lock().unwrap()
     }
 
-    /// Loudness right now, 0.0 to 1.0.
     pub fn peak(&self) -> f32 {
         f32::from_bits(self.peak.load(Ordering::Relaxed))
     }
@@ -62,7 +58,6 @@ impl Speaker {
     }
 }
 
-/// Starts the watcher. `wake` is called when the volume changes.
 pub fn watch(wake: impl Fn() + Send + 'static) -> Arc<AudioState> {
     let state = Arc::new(AudioState::default());
     let shared = state.clone();
@@ -89,7 +84,6 @@ pub fn watch(wake: impl Fn() + Send + 'static) -> Arc<AudioState> {
             if changed {
                 wake();
             }
-            // Fast enough for the bars while there is sound, relaxed otherwise.
             std::thread::sleep(Duration::from_millis(match (speaker.is_some(), peak) {
                 (false, _) => 1000,
                 (true, p) if p > 0.0 => 33,
