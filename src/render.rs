@@ -1624,7 +1624,7 @@ impl Renderer {
                     let (name, value, share) = describe(f, *cell);
                     self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
                     self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
-                    let bar = Rect::new(r.x, r.y + 21.0, r.w, 4.0);
+                    let bar = Rect::new(r.x, r.y + 23.0, r.w, 4.0);
                     if share >= 0.0 {
                         self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
                     }

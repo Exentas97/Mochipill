@@ -275,7 +275,7 @@ pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
     let w = (p.w - 48.0 - 24.0) / 2.0;
     let x = p.x + 24.0 + column as f32 * (w + 24.0);
     let w = if wide { p.w - 48.0 } else { w };
-    Rect::new(x, p.y + 20.0 + row as f32 * ROW, w, 16.0)
+    Rect::new(x, p.y + 18.0 + row as f32 * ROW, w, 20.0)
 }
 
 pub fn month_arrows() -> [Rect; 2] {
