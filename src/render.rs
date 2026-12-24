@@ -1379,8 +1379,8 @@ impl Renderer {
         let top = place.y - layout::STRIP;
         let tall = place.h + layout::STRIP;
         if scene == Scene::Crescent {
-            let at = (place.x + place.w * 0.60, top + 62.0);
-            self.crescent(at, 13.0, SUN, o * 0.85)?;
+            let at = (place.x + place.w * 0.575, top + 60.0);
+            self.crescent(at, 11.0, SUN, o * 0.85)?;
         }
         for (i, speck) in scene.specks(f.now).into_iter().enumerate() {
             let (x, y) = (place.x + place.w * speck.x, top + tall * speck.y);
