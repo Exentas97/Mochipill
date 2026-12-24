@@ -33,8 +33,16 @@ impl Inbox {
             }
             while let Ok(mut on) = changes.recv() {
                 let mut known = None;
+                let mut complained = false;
                 while on {
-                    for message in check(&mut known).unwrap_or_default() {
+                    let mut new = Vec::new();
+                    if is_allowed().unwrap_or(false) {
+                        new = check(&mut known).unwrap_or_default();
+                    } else if !complained {
+                        complained = true;
+                        new.push(blocked());
+                    }
+                    for message in new {
                         if sender.send(message).is_err() {
                             return;
                         }
@@ -67,12 +75,26 @@ impl Inbox {
     }
 }
 
+fn is_allowed() -> Result<bool> {
+    let listener = UserNotificationListener::Current()?;
+    Ok(match listener.GetAccessStatus()? {
+        Access::Unspecified => listener.RequestAccessAsync()?.get()?,
+        known => known,
+    } == Access::Allowed)
+}
+
+// leads to the switch, turning it on is up to them
+fn blocked() -> Message {
+    Message {
+        app: "ms-settings:privacy-notifications".to_owned(),
+        title: "Windows blocks notifications".to_owned(),
+        text: "Click to allow them in Settings".to_owned(),
+        logo: None,
+    }
+}
+
 fn check(known: &mut Option<HashSet<u32>>) -> Result<Vec<Message>> {
     let listener = UserNotificationListener::Current()?;
-    if listener.GetAccessStatus()? != Access::Allowed {
-        listener.RequestAccessAsync()?.get()?;
-        return Ok(Vec::new());
-    }
     let all: Vec<_> = listener
         .GetNotificationsAsync(NotificationKinds::Toast)?
         .get()?

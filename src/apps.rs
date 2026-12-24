@@ -88,6 +88,9 @@ fn title(window: HWND) -> Option<String> {
 
 // brings the player to the front, or starts it if it has no window
 pub fn show(app: &str, song: &str) {
+    if app.starts_with("ms-settings:") {
+        return open(&HSTRING::from(app));
+    }
     let mut windows: Vec<HWND> = Vec::new();
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize)) };
     let fits = |window: &HWND| {
@@ -105,10 +108,15 @@ pub fn show(app: &str, song: &str) {
             let _ = SetForegroundWindow(window);
             return;
         }
+    }
+    open(&HSTRING::from(format!("shell:AppsFolder\\{app}")));
+}
+
+fn open(place: &HSTRING) {
+    unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let place = HSTRING::from(format!("shell:AppsFolder\\{app}"));
         let none = PCWSTR::null();
-        ShellExecuteW(None, w!("open"), &place, none, none, SW_SHOWNORMAL);
+        ShellExecuteW(None, w!("open"), place, none, none, SW_SHOWNORMAL);
     }
 }
 

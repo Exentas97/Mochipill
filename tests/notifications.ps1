@@ -41,45 +41,62 @@ function Send-Toast($xml) {
 }
 function Wait-Wide($wide) {
     # starting powershell alone can take a while
-    foreach ($i in 1..400) {
+    foreach ($i in 1..300) {
         Start-Sleep -Milliseconds 100
         if (([Native]::WindowFromPoint($probe) -eq $window) -eq $wide) { return $true }
     }
-    (Invoke-Windows @'
-[void][Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
-"reading notifications is $([Windows.UI.Notifications.Management.UserNotificationListener]::Current.GetAccessStatus())"
-'@).WaitForExit()
     $false
+}
+function Get-Access {
+    $answer = New-TemporaryFile
+    $asking = Invoke-Windows @"
+[void][Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
+[Windows.UI.Notifications.Management.UserNotificationListener]::Current.GetAccessStatus() | Set-Content '$answer'
+"@
+    # the island may already be saying that it is blocked
+    $script:told = Wait-Wide $true
+    $asking.WaitForExit()
+    $access = "$(Get-Content $answer)".Trim()
+    Remove-Item $answer
+    Write-Host "reading notifications is $access here"
+    $access
 }
 
 $settings = "$env:APPDATA\Mochipill\settings.txt"
 if (Test-Path $settings) { throw 'this test needs a computer without Mochipill settings' }
 [void](New-Item -ItemType Directory -Force (Split-Path $settings))
-Set-Content $settings 'windows notifications = yes', 'calls = yes'
 
 [void][Native]::SetProcessDPIAware()
 $scale = [Native]::GetDpiForSystem() / 96
-# only a message is this wide while closed
+$middle = [Native]::GetSystemMetrics(0) / 2
+# only a message or a call is this wide while closed
 $probe = New-Object Native+Point
-$probe.X = [Native]::GetSystemMetrics(0) / 2 - 135 * $scale
+$probe.X = $middle - 135 * $scale
 $probe.Y = 30 * $scale
+function Test-Wide { [Native]::WindowFromPoint($probe) -eq $window }
 
-$app = Start-Process $Exe -PassThru
+function Start-Island($setting) {
+    Set-Content $settings $setting
+    [void][Native]::SetCursorPos($middle, [Native]::GetSystemMetrics(1) - 200)
+    $script:app = Start-Process $Exe -PassThru
+    foreach ($i in 1..50) {
+        Start-Sleep -Milliseconds 100
+        $script:window = [Native]::FindWindowW('Mochipill', [IntPtr]::Zero)
+        if ($window -ne [IntPtr]::Zero) { break }
+    }
+    Confirm-That "the island is running with $setting" ($window -ne [IntPtr]::Zero)
+}
+function Stop-Island {
+    [void][Native]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    Confirm-That 'it quits cleanly' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0)
+}
+
 try {
-    Start-Sleep 6
-    $window = [Native]::FindWindowW('Mochipill', [IntPtr]::Zero)
-    Confirm-That 'the island is running' ($window -ne [IntPtr]::Zero)
-    Confirm-That 'it starts closed' ([Native]::WindowFromPoint($probe) -ne $window)
-
-    Send-Toast '<toast><visual><binding template="ToastGeneric"><text>Sam</text><text>See you at 8</text></binding></visual></toast>'
-    Confirm-That 'it shows a notification from another app' (Wait-Wide $true)
-    Confirm-That 'the notification leaves again' (Wait-Wide $false)
-
+    Start-Island 'calls = yes'
     Send-Toast '<toast scenario="incomingCall"><visual><binding template="ToastGeneric"><text>Sam</text><text>Incoming call</text></binding></visual><actions><action content="Answer" arguments="answer"/><action content="Decline" arguments="decline"/></actions><audio silent="true"/></toast>'
     Confirm-That 'a call shows up' (Wait-Wide $true)
     Start-Sleep 8
-    Confirm-That 'it stays while it rings, unlike a message' ([Native]::WindowFromPoint($probe) -eq $window)
-    $middle = [Native]::GetSystemMetrics(0) / 2
+    Confirm-That 'it stays while it rings' (Test-Wide)
     [void][Native]::SetCursorPos($middle + 79 * $scale, 38 * $scale)
     Start-Sleep -Milliseconds 400
     [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
@@ -87,11 +104,21 @@ try {
     Start-Sleep -Milliseconds 200
     [void][Native]::SetCursorPos($middle, [Native]::GetSystemMetrics(1) - 200)
     Confirm-That 'declining it here ends it in windows' (Wait-Wide $false)
+    Stop-Island
 
-    [void][Native]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-    Confirm-That 'it quits cleanly' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0)
+    Start-Island 'windows notifications = yes'
+    if ((Get-Access) -eq 'Allowed') {
+        Send-Toast '<toast><visual><binding template="ToastGeneric"><text>Sam</text><text>See you at 8</text></binding></visual></toast>'
+        Confirm-That 'it shows a notification from another app' (Wait-Wide $true)
+    }
+    else {
+        # this is all that can be checked where windows does not allow it
+        Confirm-That 'it says that windows blocks notifications' $told
+    }
+    Confirm-That 'the message leaves again' (Wait-Wide $false)
+    Stop-Island
 }
 finally {
-    if (-not $app.HasExited) { Stop-Process -Id $app.Id }
-    Remove-Item $settings
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+    Remove-Item $settings -ErrorAction SilentlyContinue
 }
