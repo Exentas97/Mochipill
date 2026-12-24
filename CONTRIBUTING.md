@@ -22,14 +22,8 @@ For anything security related, follow [SECURITY.md](SECURITY.md) instead.
    cargo test
    ```
 
-5. Try the app itself. This keeps it open and restarts it after every change:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File dev.ps1
-   ```
-
-   If you changed how something looks, refresh the pictures with
-   `cargo run --example previews -- docs`.
+5. Try the app itself. If you changed how something looks, refresh the pictures
+   with `cargo run --example previews -- docs`.
 6. Add a line under *Unreleased* in [CHANGELOG.md](CHANGELOG.md) if users will
    notice the change, and open a pull request.
 
