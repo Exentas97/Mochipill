@@ -9,8 +9,8 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry,
-    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1LinearGradientBrush,
+    ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
     D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
@@ -26,8 +26,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -76,7 +75,7 @@ mod icon {
     pub const DOWNLOAD: &str = "\u{E896}";
 }
 
-const DISPLAY_SIZE: f32 = 18.0;
+const DISPLAY_SIZE: f32 = 20.0;
 
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
@@ -376,7 +375,7 @@ impl Renderer {
 
     // true while `small` hands its text over to `big`
     fn carries(&self, f: &Frame, small: View, big: View) -> bool {
-        (f.to, f.big) == (small, big) && f.open > 0.0
+        (f.to, f.big) == (small, big) && f.open > 0.0 && f.leaving >= 1.0
     }
 
     fn view(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
@@ -403,16 +402,25 @@ impl Renderer {
     fn scaled(
         &self,
         scale: f32,
+        middle: (f32, f32),
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.stretched((scale, scale), middle, draw)
+    }
+
+    fn stretched(
+        &self,
+        (wide, tall): (f32, f32),
         (x, y): (f32, f32),
         draw: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         let mut before = Matrix3x2::default();
         unsafe { self.d2d_target.GetTransform(&mut before) };
         let transform = Matrix3x2 {
-            M11: scale,
-            M22: scale,
-            M31: before.M31 + x * (1.0 - scale),
-            M32: before.M32 + y * (1.0 - scale),
+            M11: wide,
+            M22: tall,
+            M31: before.M31 + x * (1.0 - wide),
+            M32: before.M32 + y * (1.0 - tall),
             ..Matrix3x2::identity()
         };
         unsafe { self.d2d_target.SetTransform(&transform) };
@@ -421,22 +429,31 @@ impl Renderer {
         drawn
     }
 
-    // starts at `from` (left, middle, size) in the small pill and grows with it
+    fn grown(&self, f: &Frame) -> f32 {
+        let place = |view| layout::target(view, f.model.battery.is_some());
+        layout::grown(f.width, place(f.to), place(f.big))
+    }
+
+    // text on its way from `small` to `r`, t from 0 to 1
     fn carried(
         &self,
-        f: &Frame,
         text: &str,
-        from: (f32, f32, f32),
-        r: Rect,
-        size: f32,
+        (small, small_size): (Rect, f32),
+        (r, size): (Rect, f32),
+        t: f32,
+        opacity: f32,
     ) -> Result<()> {
-        let place = |view| layout::target(view, f.model.battery.is_some());
-        let t = layout::grown(f.width, place(f.to), place(f.big)) * ease(f.open / 0.15);
         let mix = |a: f32, b: f32| a + (b - a) * t;
-        let (x, middle) = (mix(from.0, r.x), mix(from.1, r.y + r.h / 2.0));
-        let at = Rect::new(x, middle - r.h / 2.0, r.w, r.h);
-        self.scaled(mix(from.2, size) / size, (x, middle), || {
-            self.text(text, at, size, BOLD, LEFT, WHITE, f.opacity)
+        let x = mix(small.x, r.x);
+        let middle = mix(small.y + small.h / 2.0, r.y + r.h / 2.0);
+        let tall = mix(small_size, size) / size;
+        // the two sizes can use different fonts, so match their widths too
+        let shrunk = self.text_width(text, size)? * small_size / size;
+        let fit = self.text_width(text, small_size)? / shrunk.max(1.0);
+        let wide = tall * mix(fit, 1.0);
+        let at = Rect::new(x, middle - r.h / 2.0, mix(small.w, r.w) / wide, r.h);
+        self.stretched((wide, tall), (x, middle), || {
+            self.text(text, at, size, BOLD, LEFT, WHITE, opacity)
         })
     }
 
@@ -550,8 +567,13 @@ impl Renderer {
         if self.carries(f, View::Media, View::Player) {
             return Ok(());
         }
-        let title = Rect::new(p.x + 41.0, p.y, 144.0, p.h);
-        self.text(&media.title, title, 13.5, BOLD, LEFT, WHITE, f.opacity)
+        // drawn like the moving one, so nothing shifts when it lands
+        let at = media_title(p);
+        self.song_title(title_of(media), at, player_title(p), 0.0, f.opacity)
+    }
+
+    fn song_title(&self, text: &str, small: Rect, big: Rect, t: f32, opacity: f32) -> Result<()> {
+        self.carried(text, (small, 13.5), (big, 18.0), t, opacity)
     }
 
     fn volume(&self, f: &Frame, p: Rect) -> Result<()> {
@@ -888,8 +910,14 @@ impl Renderer {
             } else {
                 small.center_x() - self.text_width(f.time, 14.0)? / 2.0
             };
-            let from = (x, small.y + small.h / 2.0, 14.0);
-            self.carried(f, f.time, from, time, 38.0)?;
+            let small = Rect { x, ..small };
+            self.carried(
+                f.time,
+                (small, 14.0),
+                (time, 38.0),
+                self.grown(f),
+                f.opacity,
+            )?;
         }
         self.fitted(f, p, |f| self.dashboard_parts(f, p))
     }
@@ -928,16 +956,11 @@ impl Renderer {
         let Some(media) = &f.model.media else {
             return Ok(());
         };
-        let title = if media.title.is_empty() {
-            "Unknown track"
-        } else {
-            &media.title
-        };
-        let at = Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0);
+        let title = title_of(media);
+        let at = player_title(p);
         if self.carries(f, View::Media, View::Player) {
-            let small = layout::target(View::Media, false);
-            let from = (small.x + 41.0, small.y + small.h / 2.0, 13.5);
-            self.carried(f, title, from, at, 18.0)?;
+            let small = media_title(layout::target(View::Media, false));
+            self.song_title(title, small, at, self.grown(f), f.opacity)?;
         }
         self.fitted(f, p, |f| self.player_parts(f, media, title, p))
     }
@@ -945,7 +968,7 @@ impl Renderer {
     fn player_parts(&self, f: &Frame, media: &Media, title: &str, p: Rect) -> Result<()> {
         let part = |(start, end)| arrive(f.open, start, end);
         if !self.carries(f, View::Media, View::Player) {
-            let at = Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0);
+            let at = player_title(p);
             let t = part(TITLE);
             let at = slid(at, 16.0 * (1.0 - t));
             self.text(title, at, 18.0, BOLD, LEFT, WHITE, f.opacity * t)?;
@@ -1209,11 +1232,7 @@ impl Renderer {
         tint: Color,
         opacity: f32,
     ) -> Result<()> {
-        let font = if size >= DISPLAY_SIZE {
-            self.display_font
-        } else {
-            self.text_font
-        };
+        let font = self.font(size);
         self.write(font, text, r, size, weight, align, tint, opacity)
     }
 
@@ -1230,6 +1249,20 @@ impl Renderer {
         opacity: f32,
     ) -> Result<()> {
         let line = self.line(font, text, r.w, r.h, size, weight, align)?;
+        let hidden = text_width(&line)? - r.w;
+        if hidden > 0.0 && align == LEFT {
+            let fade = (hidden * 1.5).min(size * 1.6);
+            let brush = self.fading_out(r.x + r.w - fade, r.x + r.w, tint, opacity)?;
+            unsafe {
+                self.d2d_target.DrawTextLayout(
+                    point(r.x, r.y),
+                    &line,
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                );
+            }
+            return Ok(());
+        }
         unsafe {
             self.d2d_target.DrawTextLayout(
                 point(r.x, r.y),
@@ -1241,11 +1274,44 @@ impl Renderer {
         Ok(())
     }
 
+    fn fading_out(
+        &self,
+        from: f32,
+        to: f32,
+        [r, g, b, a]: Color,
+        opacity: f32,
+    ) -> Result<ID2D1LinearGradientBrush> {
+        let stop = |position: f32, a: f32| D2D1_GRADIENT_STOP {
+            position,
+            color: color([r, g, b, a], opacity),
+        };
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[stop(0.0, a), stop(1.0, 0.0)],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            self.d2d_target.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: point(from, 0.0),
+                    endPoint: point(to, 0.0),
+                },
+                None,
+                &stops,
+            )
+        }
+    }
+
+    fn font(&self, size: f32) -> PCWSTR {
+        if size >= DISPLAY_SIZE {
+            self.display_font
+        } else {
+            self.text_font
+        }
+    }
+
     fn text_width(&self, text: &str, size: f32) -> Result<f32> {
-        let line = self.line(self.text_font, text, 1000.0, 100.0, size, BOLD, LEFT)?;
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        unsafe { line.GetMetrics(&mut metrics)? };
-        Ok(metrics.width)
+        text_width(&self.line(self.font(size), text, 1000.0, 100.0, size, BOLD, LEFT)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1272,15 +1338,6 @@ impl Renderer {
             format.SetTextAlignment(align)?;
             format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            let ellipsis = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
-            format.SetTrimming(
-                &DWRITE_TRIMMING {
-                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                    delimiter: 0,
-                    delimiterCount: 0,
-                },
-                &ellipsis,
-            )?;
             let text = HSTRING::from(text);
             let line = self
                 .dwrite
@@ -1394,6 +1451,28 @@ fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
         rect: rect(r),
         radiusX: radius,
         radiusY: radius,
+    }
+}
+
+fn text_width(line: &IDWriteTextLayout) -> Result<f32> {
+    let mut metrics = DWRITE_TEXT_METRICS::default();
+    unsafe { line.GetMetrics(&mut metrics)? };
+    Ok(metrics.width)
+}
+
+fn media_title(p: Rect) -> Rect {
+    Rect::new(p.x + 41.0, p.y, 144.0, p.h)
+}
+
+fn player_title(p: Rect) -> Rect {
+    Rect::new(p.x + 102.0, p.y + 28.0, 212.0, 26.0)
+}
+
+fn title_of(media: &Media) -> &str {
+    if media.title.is_empty() {
+        "Unknown track"
+    } else {
+        &media.title
     }
 }
 

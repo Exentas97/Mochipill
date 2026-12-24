@@ -133,7 +133,10 @@ impl Motion {
         }
         let was = self.open;
         self.open = if is_small(self.view) {
-            (was - dt.min(0.1) / CLOSE).max(0.0)
+            // not quite closed while the pill is still shrinking
+            let shrinking = self.width.value - self.width.target > 1.0;
+            let least = if shrinking && was > 0.0 { 0.001 } else { 0.0 };
+            (was - dt.min(0.1) / CLOSE).max(least)
         } else {
             (was + dt.min(0.1) / OPEN).min(1.0)
         };
@@ -232,6 +235,15 @@ mod tests {
                 run(&mut m, view, 8);
             }
         }
+    }
+
+    #[test]
+    fn text_is_handed_back_only_when_the_pill_is_small_again() {
+        let mut m = Motion::new(View::Player, false);
+        while m.open > 0.0 {
+            run(&mut m, View::Media, 1);
+        }
+        assert!(m.width.value - layout::size(View::Media, false).0 <= 1.0);
     }
 
     #[test]
