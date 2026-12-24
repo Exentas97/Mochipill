@@ -423,7 +423,7 @@ impl Renderer {
     fn view(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
         match view {
             View::Clock => self.clock(f, p),
-            View::Media => self.media(f, p),
+            View::Media | View::Song => self.media(f),
             View::Volume => self.volume(f, p),
             View::Power => self.power(f, p),
             View::Connected => self.connected(f, p),
@@ -682,16 +682,25 @@ impl Renderer {
         Ok(Rect::new(x, p.y, w + 2.0, p.h))
     }
 
-    fn media(&self, f: &Frame, p: Rect) -> Result<()> {
+    fn media(&self, f: &Frame) -> Result<()> {
         let Some(media) = f.model.seen_media() else {
             return Ok(());
         };
-        if self.carries(f, View::Media, View::Player) {
+        let t = announced(f);
+        let artist = Rect::new(
+            layout::target(View::Song, false).x + 59.0,
+            layout::TOP + 28.0 + 8.0 * (1.0 - t),
+            180.0,
+            18.0,
+        );
+        let o = f.opacity * ease((t - 0.4) / 0.6);
+        self.text(&media.artist, artist, 12.5, NORMAL, LEFT, GREY, o)?;
+        if self.carries(f, f.to, View::Player) {
             return Ok(());
         }
         // drawn like the moving one, so nothing shifts when it lands
-        let at = media_title(p);
-        self.song_title(title_of(media), at, player_title(p), 0.0, f.opacity)
+        let big = player_title(layout::target(View::Player, false));
+        self.song_title(title_of(media), small_title(media, t), big, 0.0, f.opacity)
     }
 
     fn song_title(&self, text: &str, small: Rect, big: Rect, t: f32, opacity: f32) -> Result<()> {
@@ -770,7 +779,7 @@ impl Renderer {
     fn edge(&self, f: &Frame, view: View, p: Rect) -> Result<()> {
         let pill = Rect::new(p.center_x() - f.width / 2.0, p.y, f.width, f.height);
         match (view, f.model.seen_media(), f.model.battery) {
-            (View::Media, Some(media), _) if media.duration > 0.0 => {
+            (View::Media | View::Song, Some(media), _) if media.duration > 0.0 => {
                 let played = (media.progress_at(f.now) + f.behind).clamp(0.0, 1.0);
                 let [r, g, b] = self.accent(f.now, [1.0; 3]);
                 let points = edge_points(pill, 1.8, played);
@@ -1119,9 +1128,9 @@ impl Renderer {
         at.w += (corner.x - 14.0 - at.x - at.w).min(0.0) * f.paused;
 
         let title = title_of(media);
-        let carried = self.carries(f, View::Media, View::Player);
+        let carried = matches!(f.to, View::Media | View::Song) && self.carries(f, f.to, f.big);
         if carried {
-            let small = media_title(layout::target(View::Media, false));
+            let small = small_title(media, if f.to == View::Song { 1.0 } else { 0.0 });
             self.song_title(title, small, at, self.grown(f), f.opacity)?;
         }
         let small_time = self.clock_time(f)?;
@@ -1724,6 +1733,31 @@ fn unchanged(old: &str, new: &str) -> Vec<bool> {
     } else {
         vec![false; a.len().max(b.len())]
     }
+}
+
+// 0 for the music pill, 1 when it has grown for a new song
+fn announced(f: &Frame) -> f32 {
+    if f.from == View::Song || f.to == View::Song {
+        let place = |view| layout::target(view, false);
+        layout::grown(f.width, place(View::Media), place(View::Song))
+    } else {
+        0.0
+    }
+}
+
+fn small_title(media: &Media, t: f32) -> Rect {
+    let (small, large) = (
+        media_title(layout::target(View::Media, false)),
+        layout::target(View::Song, false),
+    );
+    let up = if media.artist.is_empty() { 0.0 } else { 9.0 };
+    let mix = |a: f32, b: f32| a + (b - a) * t;
+    Rect::new(
+        mix(small.x, large.x + 59.0),
+        mix(small.y, large.y + (large.h - small.h) / 2.0 - up),
+        mix(small.w, 180.0),
+        small.h,
+    )
 }
 
 fn media_title(p: Rect) -> Rect {

@@ -145,7 +145,7 @@ impl Motion {
     fn set_played(&mut self, played: f32) {
         let jump = self.played - played;
         self.played = played;
-        if self.open == 0.0 && self.view != View::Media {
+        if self.open == 0.0 && !matches!(self.view, View::Media | View::Song) {
             self.behind.value = 0.0;
         } else if jump.abs() > 1.0 {
             self.behind.value += jump;
@@ -170,7 +170,7 @@ impl Motion {
         } else if is_small(view) {
             (self.from, self.to) = (was, view);
             self.leaving = Spring::gentle(1.0);
-            if is_small(was) {
+            if is_small(was) && !layout::grows(was, view) {
                 self.opacity.value = 0.0;
             }
         }
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn hover_fades_in_and_out() {
         let mut model = Model::default();
-        model.set_media(Some(Default::default()));
+        model.set_media(Some(Default::default()), 0.0);
         let mut m = Motion::new(View::Player, false);
         let (_, play) = layout::buttons(layout::target(View::Player, false))[1];
         let middle = Some((play.center_x(), play.y + play.h / 2.0));
@@ -446,5 +446,16 @@ mod tests {
             m.step(1.0 / 60.0);
         }
         assert_eq!(play(&m), 0.0);
+    }
+
+    #[test]
+    fn a_new_song_grows_the_pill_without_blinking() {
+        let mut m = Motion::new(View::Media, false);
+        m.aim(View::Song, false);
+        assert_eq!((m.opacity.value, m.leaving.value), (1.0, 1.0));
+        let before = m.cover.rect();
+        m.step(1.0 / 60.0);
+        assert!((m.cover.rect().w - before.w).abs() < 4.0);
+        assert_eq!(m.art_opacity.value, 1.0);
     }
 }

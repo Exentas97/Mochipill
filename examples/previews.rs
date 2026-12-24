@@ -62,6 +62,7 @@ fn main() -> Result<()> {
         ("clock", View::Clock, None),
         ("clock-battery", View::Clock, Some(low)),
         ("media", View::Media, None),
+        ("song", View::Song, None),
         ("volume", View::Volume, None),
         ("charging", View::Power, Some(charging)),
         ("low-battery", View::Power, Some(low)),

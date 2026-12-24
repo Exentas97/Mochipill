@@ -199,7 +199,7 @@ impl App {
         let now = system::now();
         match event {
             Event::Refresh => {
-                self.model.set_media(self.media.current());
+                self.model.set_media(self.media.current(), now);
                 self.model.set_volume(self.audio.volume(), now);
                 let version = self.updater.version();
                 if version != self.update_seen && self.model.update != Update::Installing {
@@ -362,7 +362,8 @@ impl App {
         let moving = busy || sliding || self.motion.moving();
         let on_screen = self.visible || sliding;
 
-        let bars = matches!(view, View::Media | View::Player) && self.model.is_playing();
+        let bars =
+            matches!(view, View::Media | View::Song | View::Player) && self.model.is_playing();
         let live = moving || bars || self.model.pointer_inside() || self.model.waiting();
         if on_screen && (live || self.dirty) {
             self.present(pointer, now)?;

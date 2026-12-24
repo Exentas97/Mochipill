@@ -15,6 +15,8 @@ Notable changes to this project. The format follows
   splashes to both sides, fills it and glows around the logo.
 - Updates itself. New versions are downloaded in the background and wait behind a
   pink *Update available* pill until you click it.
+- When the song changes, the pill grows for a moment to show the new title, artist
+  and cover.
 - A thin line along the bottom of the music pill shows how far the song is.
 - Scroll on the island to change the volume, or drag the volume bar.
 

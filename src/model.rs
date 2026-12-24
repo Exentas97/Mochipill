@@ -5,6 +5,7 @@ use crate::water;
 // seconds
 const HOVER_IN: f64 = 0.12;
 const HOVER_OUT: f64 = 0.25;
+const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
 const VOLUME_LINGER: f64 = 0.6;
 const VOLUME_STEP: f32 = 0.02;
@@ -20,6 +21,7 @@ const SPOTIFY_REST: f64 = 5.0;
 pub enum View {
     Clock,
     Media,
+    Song,
     Volume,
     Power,
     Connected,
@@ -153,8 +155,13 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn set_media(&mut self, media: Option<Media>) {
+    pub fn set_media(&mut self, media: Option<Media>, now: f64) {
         let old = std::mem::replace(&mut self.media, media);
+        if let (Some(old), Some(new)) = (&old, &self.media) {
+            if new.playing && !new.title.is_empty() && old.title != new.title {
+                self.notice = Some((View::Song, now + SONG_NOTICE));
+            }
+        }
         if self.media.is_none() && old.is_some() {
             self.last_media = old;
         }
@@ -288,6 +295,7 @@ impl Model {
         match (self.expanded, &self.notice) {
             (true, _) if self.media.is_some() => View::Player,
             (true, _) => View::Dashboard,
+            (false, Some((View::Song, _))) if !self.is_playing() => View::Clock,
             (false, Some((view, _))) => *view,
             (false, None) if self.is_playing() => View::Media,
             (false, None) => View::Clock,
@@ -552,8 +560,8 @@ mod tests {
     #[test]
     fn remembers_the_song_that_just_ended() {
         let mut m = Model::default();
-        m.set_media(song(true));
-        m.set_media(None);
+        m.set_media(song(true), 0.0);
+        m.set_media(None, 1.0);
         assert!(m.media.is_none() && m.seen_media().is_some());
     }
 
@@ -570,6 +578,26 @@ mod tests {
         m.tick(10.1);
         assert_eq!(m.view(), View::Volume);
         m.tick(11.0);
+        assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn a_new_song_is_announced() {
+        let named = |title: &str, playing| {
+            let title = title.to_owned();
+            song(playing).map(|m| Media { title, ..m })
+        };
+        let mut m = Model::default();
+        m.set_media(named("One", true), 0.0);
+        assert_eq!(m.view(), View::Media, "nothing before it");
+        m.set_media(named("Two", true), 1.0);
+        assert_eq!(m.view(), View::Song);
+        m.set_media(named("Two", false), 2.0);
+        assert_eq!(m.view(), View::Clock, "paused");
+        m.set_media(named("Two", true), 2.5);
+        m.tick(9.0);
+        assert_eq!(m.view(), View::Media);
+        m.set_media(named("Three", false), 10.0);
         assert_eq!(m.view(), View::Clock);
     }
 }

@@ -31,6 +31,7 @@ pub fn size(view: View, has_battery: bool) -> (f32, f32) {
         View::Clock if has_battery => (148.0, 34.0),
         View::Clock => (108.0, 34.0),
         View::Media => (230.0, 38.0),
+        View::Song => (292.0, 56.0),
         View::Volume => (250.0, 38.0),
         View::Power => (196.0, 38.0),
         View::Connected => (250.0, 60.0),
@@ -49,7 +50,18 @@ pub fn is_small(view: View) -> bool {
     !matches!(view, View::Dashboard | View::Player)
 }
 
+// the music pill only grows for a new song, the cover and title stay in it
+pub fn grows(from: View, to: View) -> bool {
+    matches!(
+        (from, to),
+        (View::Media, View::Song) | (View::Song, View::Media)
+    )
+}
+
 pub fn rolls(from: View, to: View) -> bool {
+    if grows(from, to) {
+        return false;
+    }
     from == View::Connected || (to != View::Connected && is_small(from) && is_small(to))
 }
 
@@ -58,10 +70,11 @@ fn distance_from_home(view: View) -> u8 {
     match view {
         View::Clock => 0,
         View::Media => 1,
-        View::Volume => 2,
-        View::Power => 3,
-        View::Update => 4,
-        View::Connected | View::Dashboard | View::Player => 5,
+        View::Song => 2,
+        View::Volume => 3,
+        View::Power => 4,
+        View::Update => 5,
+        View::Connected | View::Dashboard | View::Player => 6,
     }
 }
 
@@ -93,6 +106,7 @@ pub fn cover(view: View) -> Option<Rect> {
     let p = target(view, false);
     match view {
         View::Media => Some(Rect::new(p.x + 7.0, p.y + 7.0, 24.0, 24.0)),
+        View::Song => Some(Rect::new(p.x + 9.0, p.y + 9.0, 38.0, 38.0)),
         View::Player => Some(Rect::new(p.x + 20.0, p.y + 20.0, 66.0, 66.0)),
         _ => None,
     }
@@ -102,6 +116,7 @@ pub fn bars(view: View) -> Option<Rect> {
     let p = target(view, false);
     match view {
         View::Media => Some(Rect::new(p.x + 194.0, p.y + 10.0, 22.0, 18.0)),
+        View::Song => Some(Rect::new(p.x + 252.0, p.y + 19.0, 22.0, 18.0)),
         View::Player => Some(Rect::new(p.x + 328.0, p.y + 43.0, 24.0, 20.0)),
         _ => None,
     }
@@ -229,9 +244,10 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 8] = [
+    const ALL: [View; 9] = [
         View::Clock,
         View::Media,
+        View::Song,
         View::Volume,
         View::Power,
         View::Connected,
