@@ -3,6 +3,7 @@ use crate::layout::{self, is_small, Control, Rect, Room};
 use crate::model::{Model, Stats, Update, View, SHARES};
 use crate::render::Frame;
 use crate::scene::Scene;
+use crate::settings::Theme;
 
 const OPEN: f32 = 0.5;
 const CLOSE: f32 = 0.32;
@@ -59,6 +60,7 @@ pub struct Motion {
     ticking: Spring,
     asking: Spring,
     weather: Spring,
+    glass: Spring,
     scene: Option<Scene>,
     scene_seen: Spring,
     // the tick glides between rows, and they make way for a new one
@@ -116,6 +118,7 @@ impl Motion {
             ticking: Spring::smooth(0.0),
             asking: Spring::smooth(0.0),
             weather: Spring::smooth(0.0),
+            glass: Spring::gentle(0.0),
             scene: None,
             scene_seen: Spring::gentle(0.0),
             clip: Spring::fluid(0.0),
@@ -175,6 +178,7 @@ impl Motion {
         self.set_tab(model);
         self.set_timer(model, now);
         self.set_clips(model);
+        self.glass.target = on(model.settings.theme == Theme::Glass);
         self.set_scene(model.scene());
         self.weather.target = on(model.has_weather());
         if self.open == 0.0 {
@@ -388,6 +392,7 @@ impl Motion {
             &mut self.ticking,
             &mut self.asking,
             &mut self.weather,
+            &mut self.glass,
             &mut self.scene_seen,
             &mut self.clip,
             &mut self.clip_seen,
@@ -454,6 +459,7 @@ impl Motion {
             ticking: self.ticking.value,
             asking: self.asking.value,
             weather: self.weather.value,
+            glass: self.glass.value.clamp(0.0, 1.0),
             scene: self.scene,
             scene_seen: self.scene_seen.value,
             clip: self.clip.value,

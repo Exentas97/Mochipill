@@ -36,6 +36,8 @@ impl Menu {
         menu.switch(clock, "Seconds", settings, |s| &mut s.seconds)?;
         menu.line(clock)?;
         menu.choices(clock, settings, |s| &mut s.clock_style)?;
+        let look = menu.group("Look")?;
+        menu.choices(look, settings, |s| &mut s.theme)?;
         let notices = menu.group("Notices")?;
         menu.switch(notices, "Caps Lock and Num Lock", settings, |s| {
             &mut s.tell_locks

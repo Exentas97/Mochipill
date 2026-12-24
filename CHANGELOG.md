@@ -28,6 +28,7 @@ Notable changes to this project. The format follows
 - The last five copied texts, one click away. They are only kept in memory, and what
   password managers mark as private is left out.
 - Lock, sleep and restart buttons. Restart asks first.
+- A glass look: see-through, with light along the edges.
 - Clock settings in the right-click menu: 12 or 24 hours, seconds, and
   five clock styles.
 - Click the cover in the player to open the app that is playing.

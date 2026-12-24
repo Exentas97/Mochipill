@@ -53,6 +53,20 @@ impl Choice for ClockStyle {
     ];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    Obsidian,
+    Glass,
+}
+
+impl Choice for Theme {
+    const ALL: &'static [(Self, &'static str, &'static str)] = &[
+        (Self::Obsidian, "obsidian", "Obsidian"),
+        (Self::Glass, "glass", "Glass"),
+    ];
+}
+
 impl Choice for bool {
     const ALL: &'static [(Self, &'static str, &'static str)] =
         &[(true, "yes", "On"), (false, "no", "Off")];
@@ -63,6 +77,7 @@ pub struct Settings {
     pub hours: Hours,
     pub seconds: bool,
     pub clock_style: ClockStyle,
+    pub theme: Theme,
     pub tell_locks: bool,
     pub tell_busy: bool,
     pub tell_downloads: bool,
@@ -78,6 +93,7 @@ impl Default for Settings {
             hours: Hours::Windows,
             seconds: false,
             clock_style: ClockStyle::Bold,
+            theme: Theme::Obsidian,
             tell_locks: true,
             tell_busy: true,
             tell_downloads: true,
@@ -105,6 +121,7 @@ impl Settings {
                 "hours" => read(value, &mut s.hours),
                 "seconds" => read(value, &mut s.seconds),
                 "clock style" => read(value, &mut s.clock_style),
+                "theme" => read(value, &mut s.theme),
                 "caps lock notices" => read(value, &mut s.tell_locks),
                 "busy notices" => read(value, &mut s.tell_busy),
                 "download notices" => read(value, &mut s.tell_downloads),
@@ -127,6 +144,7 @@ impl Settings {
         line("hours", self.hours.key());
         line("seconds", self.seconds.key());
         line("clock style", self.clock_style.key());
+        line("theme", self.theme.key());
         line("caps lock notices", self.tell_locks.key());
         line("busy notices", self.tell_busy.key());
         line("download notices", self.tell_downloads.key());
@@ -170,6 +188,7 @@ mod tests {
             hours: Hours::TwentyFour,
             seconds: true,
             clock_style: ClockStyle::Serif,
+            theme: Theme::Glass,
             tell_locks: false,
             tell_busy: false,
             tell_downloads: false,

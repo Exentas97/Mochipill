@@ -151,6 +151,8 @@ pub struct Frame<'a> {
     // before a restart
     pub asking: f32,
     pub weather: f32,
+    // 0 is obsidian
+    pub glass: f32,
     pub scene: Option<Scene>,
     pub scene_seen: f32,
     // row of the tick, how visible it is, and rows still on their way down
@@ -382,12 +384,13 @@ impl Renderer {
         let pill = layout::pill(f.top, f.width, f.height);
         let radius = layout::corner_radius(pill.h);
         self.halo(f, pill, radius)?;
-        self.fill(pill, radius, BLACK, 1.0)?;
+        self.fill(pill, radius, BLACK, 1.0 - 0.36 * f.glass)?;
+        self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
         let from = layout::target(f.from, f.model.room());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
-            self.hairline(pill, radius)?;
+            self.hairline(pill, radius, f.glass)?;
             self.water(0.0);
             return self.contents(f, pill, old, new);
         }
@@ -409,15 +412,43 @@ impl Renderer {
             unsafe { self.d2d_target.PopAxisAlignedClip() };
             drawn?;
         }
-        self.hairline(pill, radius)
+        self.hairline(pill, radius, f.glass)
     }
 
-    fn hairline(&self, pill: Rect, radius: f32) -> Result<()> {
+    // light falling on the glass from above
+    fn sheen(&self, pill: Rect, radius: f32, glass: f32) -> Result<()> {
+        if glass <= 0.0 {
+            return Ok(());
+        }
+        let stop = |position, alpha| D2D1_GRADIENT_STOP {
+            position,
+            color: color([1.0, 1.0, 1.0, alpha], glass),
+        };
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[stop(0.0, 0.17), stop(0.45, 0.04), stop(1.0, 0.09)],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(0.0, pill.y),
+                endPoint: point(0.0, pill.y + pill.h),
+            };
+            let brush = self
+                .d2d_target
+                .CreateLinearGradientBrush(&ends, None, &stops)?;
+            self.d2d_target
+                .FillRoundedRectangle(&rounded(pill, radius), &brush);
+        }
+        Ok(())
+    }
+
+    fn hairline(&self, pill: Rect, radius: f32, glass: f32) -> Result<()> {
         let edge = Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0);
         unsafe {
             self.d2d_target.DrawRoundedRectangle(
                 &rounded(edge, radius - 0.5),
-                &self.brush(EDGE, 1.0)?,
+                &self.brush([1.0, 1.0, 1.0, EDGE[3] + 0.16 * glass], 1.0)?,
                 1.0,
                 None,
             );
