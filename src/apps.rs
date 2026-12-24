@@ -129,7 +129,7 @@ fn belongs(program: &str, app: &str) -> bool {
     !app.is_empty() && name(program) == name(app)
 }
 
-fn program(window: HWND) -> Option<String> {
+pub fn program(window: HWND) -> Option<String> {
     let mut path = [0u16; 512];
     let mut len = path.len() as u32;
     unsafe {

@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use island::anim::{frame_time, Spring};
 use island::apps;
 use island::audio::{self, Audio};
+use island::calls::Calls;
 use island::chime;
 use island::clipboard;
 use island::downloads;
@@ -172,6 +173,7 @@ struct App {
     clipboard_tries: u32,
     downloads: Receiver<PathBuf>,
     inbox: Inbox,
+    calls: Calls,
     update_seen: Option<[u32; 3]>,
     install_started: f64,
     motion: Motion,
@@ -221,6 +223,7 @@ impl App {
             clipboard_tries: 0,
             downloads: downloads::watch(wake),
             inbox: Inbox::start(wake),
+            calls: Calls::start(wake),
             update_seen: None,
             install_started: 0.0,
             motion,
@@ -255,6 +258,7 @@ impl App {
                 self.model.set_volume(self.audio.volume(), now);
                 self.model.stats.sensors = self.sensors.readings();
                 self.model.set_weather(self.forecast.now());
+                self.model.set_call(self.calls.ringing());
                 if let Some(message) = self.inbox.newest() {
                     if self.model.settings.notifications {
                         self.model.received(message, now);
@@ -360,6 +364,9 @@ impl App {
             if let Some(text) = self.model.to_copy.take() {
                 let _ = clipboard::write(self.hwnd, &text);
             }
+            if let Some(reply) = self.model.reply.take() {
+                self.calls.reply(reply);
+            }
             if let Some(wish) = self.model.wish.take() {
                 std::thread::spawn(move || power::run(wish));
             }
@@ -374,6 +381,9 @@ impl App {
                     Update::None
                 };
             }
+            return;
+        }
+        if self.model.view() == View::Call {
             return;
         }
         if self.model.view() != View::Player {
@@ -548,6 +558,7 @@ impl App {
         let looking = self.motion.is_open() || self.model.gaming;
         self.sensors.look(looking && self.visible);
         self.inbox.listen(self.model.settings.notifications);
+        self.calls.listen(self.model.settings.calls);
         self.motion.follow(&self.model, now, pointer);
         self.motion.step(dt);
         let busy = self.motion.scene_moves()

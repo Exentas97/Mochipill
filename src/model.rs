@@ -62,6 +62,7 @@ pub enum View {
     Update,
     Game,
     Message,
+    Call,
     Dashboard,
     Player,
     System,
@@ -316,6 +317,18 @@ impl Note {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub who: String,
+    pub about: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    Answer,
+    Decline,
+}
+
 // a notification from another app
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
@@ -378,7 +391,10 @@ pub struct Model {
     expanded: bool,
     page: Option<View>,
     pub today: Day,
-    // kept while it fades away
+    ringing: bool,
+    // both kept while they fade away
+    pub call: Option<Call>,
+    pub reply: Option<Reply>,
     pub message: Option<Message>,
     // a full screen game is running
     pub gaming: bool,
@@ -622,6 +638,11 @@ impl Model {
         }
     }
 
+    pub fn set_call(&mut self, call: Option<Call>) {
+        self.ringing = call.is_some();
+        self.call = call.or(self.call.take());
+    }
+
     pub fn dismiss(&mut self) {
         self.notice = None;
     }
@@ -678,6 +699,7 @@ impl Model {
     pub fn spots(&self) -> Vec<(usize, Rect)> {
         let rects = match self.view() {
             View::Calendar => layout::month_arrows().to_vec(),
+            View::Call => layout::call_buttons().to_vec(),
             View::Clipboard if !self.clips.is_empty() => {
                 let rows = (0..self.clips.len()).map(layout::clip_row).enumerate();
                 return rows.chain([(CLEAR, layout::clear_button())]).collect();
@@ -707,6 +729,8 @@ impl Model {
 
     pub fn press(&mut self, spot: usize, now: f64) {
         match (self.view(), spot) {
+            (View::Call, 0) => self.reply = Some(Reply::Answer),
+            (View::Call, _) => self.reply = Some(Reply::Decline),
             (View::Calendar, _) => self.month += [-1, 1][spot],
             (View::Clipboard, CLEAR) => {
                 self.clips_going = std::mem::take(&mut self.clips);
@@ -848,6 +872,9 @@ impl Model {
     pub fn view(&self) -> View {
         if self.gaming {
             return View::Game;
+        }
+        if self.ringing {
+            return View::Call;
         }
         if self.update != Update::None {
             // stays put under the pointer, so it can be clicked
@@ -1449,5 +1476,27 @@ mod tests {
         m.set_pointer(false, 3.0);
         m.tick(20.0);
         assert_eq!(m.view(), View::Clock);
+    }
+
+    #[test]
+    fn a_call_stays_until_it_stops_ringing() {
+        let mut m = Model::default();
+        let call = Call {
+            who: "Sam".to_owned(),
+            about: "Incoming call".to_owned(),
+        };
+        m.set_call(Some(call));
+        m.set_pointer(true, 0.0);
+        m.tick(500.0);
+        assert_eq!(m.view(), View::Call);
+        let [answer, decline] = layout::call_buttons();
+        for (button, reply) in [(answer, Reply::Answer), (decline, Reply::Decline)] {
+            let spot = m.spot_at((button.x + 5.0, button.y + 5.0)).unwrap();
+            m.press(spot, 500.0);
+            assert_eq!(m.reply.take(), Some(reply));
+        }
+        m.set_call(None);
+        assert_ne!(m.view(), View::Call);
+        assert!(m.call.is_some(), "still there to fade away");
     }
 }

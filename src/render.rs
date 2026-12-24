@@ -103,6 +103,8 @@ mod icon {
     pub const CLOCK: &str = "\u{E823}";
     pub const SUN: &str = "\u{E706}";
     pub const MOON: &str = "\u{E708}";
+    pub const ANSWER: &str = "\u{E717}";
+    pub const HANG_UP: &str = "\u{E778}";
     pub const STAR: &str = "\u{E735}";
     pub const TIMER: &str = "\u{E916}";
     pub const BELL: &str = "\u{EA8F}";
@@ -601,6 +603,7 @@ impl Renderer {
             View::Update => self.update(f, p),
             View::Game => self.game(f, p),
             View::Message => self.message(f, p),
+            View::Call => self.call(f, p),
             View::Dashboard => self.dashboard(f, p),
             View::Player => self.player(f, p),
             View::System => self.system(f, p),
@@ -1363,6 +1366,24 @@ impl Renderer {
         const LONGEST: f32 = 300.0;
         let text = self.text_width(&note.text, 13.5).unwrap_or(0.0);
         (text + NOTE_ICON + NOTE_GAP + 40.0).min(LONGEST).ceil()
+    }
+
+    fn call(&self, f: &Frame, p: Rect) -> Result<()> {
+        let Some(call) = f.model.call.as_ref() else {
+            return Ok(());
+        };
+        let line = Rect::new(p.x + 24.0, p.y + 11.0, p.w - 130.0, 20.0);
+        self.text(&call.who, line, 14.5, BOLD, LEFT, WHITE, f.opacity)?;
+        let line = Rect::new(line.x, p.y + 30.0, line.w, 18.0);
+        self.text(&call.about, line, 12.5, NORMAL, LEFT, GREY, f.opacity)?;
+        let looks = [(icon::ANSWER, GREEN), (icon::HANG_UP, RED)];
+        for (i, (r, (glyph, tint))) in layout::call_buttons().into_iter().zip(looks).enumerate() {
+            let hover = f.hover[PAGE + i];
+            let tint = mixed(tint, WHITE, 0.18 * hover);
+            self.fill(r, r.h / 2.0, tint, f.opacity * (0.88 + 0.12 * hover))?;
+            self.icon(glyph, r, 16.0, WHITE, f.opacity)?;
+        }
+        Ok(())
     }
 
     fn message(&self, f: &Frame, p: Rect) -> Result<()> {

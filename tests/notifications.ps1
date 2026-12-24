@@ -9,6 +9,8 @@ public static class Native {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string name, IntPtr title);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
@@ -53,7 +55,7 @@ function Wait-Wide($wide) {
 $settings = "$env:APPDATA\Mochipill\settings.txt"
 if (Test-Path $settings) { throw 'this test needs a computer without Mochipill settings' }
 [void](New-Item -ItemType Directory -Force (Split-Path $settings))
-Set-Content $settings 'windows notifications = yes'
+Set-Content $settings 'windows notifications = yes', 'calls = yes'
 
 [void][Native]::SetProcessDPIAware()
 $scale = [Native]::GetDpiForSystem() / 96
@@ -71,6 +73,20 @@ try {
 
     Send-Toast '<toast><visual><binding template="ToastGeneric"><text>Sam</text><text>See you at 8</text></binding></visual></toast>'
     Confirm-That 'it shows a notification from another app' (Wait-Wide $true)
+    Confirm-That 'the notification leaves again' (Wait-Wide $false)
+
+    Send-Toast '<toast scenario="incomingCall"><visual><binding template="ToastGeneric"><text>Sam</text><text>Incoming call</text></binding></visual><actions><action content="Answer" arguments="answer"/><action content="Decline" arguments="decline"/></actions><audio silent="true"/></toast>'
+    Confirm-That 'a call shows up' (Wait-Wide $true)
+    Start-Sleep 8
+    Confirm-That 'it stays while it rings, unlike a message' ([Native]::WindowFromPoint($probe) -eq $window)
+    $middle = [Native]::GetSystemMetrics(0) / 2
+    [void][Native]::SetCursorPos($middle + 79 * $scale, 38 * $scale)
+    Start-Sleep -Milliseconds 400
+    [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
+    [void][Native]::SetCursorPos($middle, [Native]::GetSystemMetrics(1) - 200)
+    Confirm-That 'declining it here ends it in windows' (Wait-Wide $false)
 
     [void][Native]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
     Confirm-That 'it quits cleanly' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0)

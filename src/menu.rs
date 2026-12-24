@@ -50,6 +50,9 @@ impl Menu {
         menu.switch(notices, "Notifications from other apps", settings, |s| {
             &mut s.notifications
         })?;
+        menu.switch(notices, "Answer calls from here", settings, |s| {
+            &mut s.calls
+        })?;
         menu.line(notices)?;
         menu.switch(notices, "Greeting when the PC starts", settings, |s| {
             &mut s.greeting

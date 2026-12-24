@@ -5,7 +5,7 @@ use island::calendar::Day;
 use island::gpu::Card;
 use island::layout;
 use island::model::{
-    Art, Battery, Drive, Media, Message, Model, Note, Service, Sign, Stats, View, Volume,
+    Art, Battery, Call, Drive, Media, Message, Model, Note, Service, Sign, Stats, View, Volume,
 };
 use island::motion::Motion;
 use island::render::Renderer;
@@ -117,6 +117,7 @@ fn main() -> Result<()> {
         ("steam", View::Connected, None),
         ("game", View::Game, None),
         ("message", View::Message, None),
+        ("call", View::Call, None),
         ("update", View::Update, None),
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
@@ -135,6 +136,10 @@ fn main() -> Result<()> {
             "netflix" => model.announce(Service::Netflix, NOW - 2.2),
             "discord" => model.announce(Service::Discord, NOW - 2.2),
             "steam" => model.announce(Service::Steam, NOW - 2.2),
+            "call" => model.set_call(Some(Call {
+                who: "Sam".to_owned(),
+                about: "Incoming call".to_owned(),
+            })),
             "message" => model.received(
                 Message {
                     app: String::new(),

@@ -61,6 +61,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Update => (196.0, 38.0),
         View::Game => (room.game, 30.0),
         View::Message => (308.0, 56.0),
+        View::Call => (308.0, 60.0),
         View::Dashboard => (348.0, 106.0 + room.home + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
         View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
@@ -114,13 +115,14 @@ fn distance_from_home(view: View) -> u8 {
         View::Update => 6,
         View::Game => 7,
         View::Message => 8,
+        View::Call => 9,
         View::Connected
         | View::Dashboard
         | View::Player
         | View::System
         | View::Calendar
         | View::Tools
-        | View::Clipboard => 9,
+        | View::Clipboard => 10,
     }
 }
 
@@ -326,6 +328,15 @@ pub fn clear_button() -> Rect {
 }
 
 // lock, sleep and restart
+// answer, then decline
+pub fn call_buttons() -> [Rect; 2] {
+    let p = target(View::Call, USUAL);
+    [48.0, 94.0].map(|from_right| {
+        let x = p.x + p.w - from_right;
+        Rect::new(x, p.y + 11.0, 38.0, 38.0)
+    })
+}
+
 pub fn power_buttons() -> [Rect; 3] {
     let p = content(View::Tools);
     let w = (p.w - 48.0 - 2.0 * 8.0) / 3.0;
@@ -389,7 +400,8 @@ mod tests {
     use super::*;
     use crate::anim::Spring;
 
-    const ALL: [View; 16] = [
+    const ALL: [View; 17] = [
+        View::Call,
         View::Message,
         View::Game,
         View::Clock,
