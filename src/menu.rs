@@ -1,19 +1,13 @@
 use island::settings::Settings;
 
+use crate::app::Action;
+
 use windows::core::{Result, HSTRING};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, TrackPopupMenu, HMENU, MF_CHECKED,
     MF_POPUP, MF_SEPARATOR, MF_STRING, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
 };
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Action {
-    Quit,
-    UpdateLater,
-    ChooseCity,
-    Change(Settings),
-}
 
 pub struct Menu {
     actions: Vec<Action>,
