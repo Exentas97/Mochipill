@@ -94,28 +94,18 @@ package, after `rustup target add x86_64-unknown-linux-musl`.
 
 ## Project layout
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| `src/app.rs` | Brings everything together |
-| `src/window.rs` | Window, input and main loop |
+| `src/main.rs`, `src/app.rs` | Starts the app and brings everything together |
 | `src/model.rs` | What to show, and when |
-| `src/layout.rs` | Sizes and click areas |
-| `src/anim.rs` | Springs and easing |
-| `src/motion.rs` | How one view turns into the next |
-| `src/water.rs` | Water simulation for the app splash |
-| `src/render.rs` | What everything looks like |
-| `src/draw.rs` | Shapes and text with Direct2D |
+| `src/settings.rs` | Fixed choices and the city |
+| `src/ui/` | Sizes, springs, transitions, water and everything that is drawn |
+| `src/features/` | Weather, calendar, timer, sensors, quotes, the hourly chime |
+| `src/season/` | Decorations for Christmas, New Year and Eid |
+| `src/windows/` | Window, drawing, music, sound, notifications and so on, for Windows |
 | `src/linux/` | The same modules for Linux, with X11, D-Bus and its own drawing |
-| `src/media.rs` | Now playing and playback control |
-| `src/audio.rs` | Volume and sound level |
-| `src/apps.rs` | Notices when Spotify, YouTube and others open |
-| `src/sensors.rs`, `src/gpu.rs` | Disks, internet speed, GPU and temperatures |
-| `src/inbox.rs`, `src/calls.rs` | Notifications and calls from other apps |
-| `src/weather.rs` | Weather from Open-Meteo |
-| `src/settings.rs`, `src/menu.rs` | Fixed choices, the city and the right-click menu |
-| `src/update.rs` | Finds and installs new versions |
-| `src/system.rs` | Clock, battery, CPU, RAM |
-| `installer/` | Installer script, its build and its test |
+| `installer/` | Makes the Windows installer and the Ubuntu package |
+| `tests/`, `examples/` | Scripts that use the app like a person, and the pictures for this page |
 
 Run the tests with `cargo test`. After a visual change, update the pictures with
 `cargo run --example previews -- docs`.

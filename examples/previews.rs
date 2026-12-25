@@ -1,16 +1,16 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use island::calendar::Day;
-use island::gpu::Card;
-use island::layout;
+use island::features::calendar::Day;
+use island::features::sensors::Readings;
+use island::features::weather::{Place, Sky, Weather};
 use island::model::{
     Art, Battery, Call, Drive, Media, Message, Model, Note, Service, Sign, Stats, View, Volume,
 };
-use island::motion::Motion;
-use island::render::Renderer;
-use island::sensors::Readings;
-use island::weather::{Place, Sky, Weather};
+use island::platform::gpu::Card;
+use island::ui::layout;
+use island::ui::motion::Motion;
+use island::ui::render::Renderer;
 
 const DPI: u32 = 192;
 const NOW: f64 = 0.4;

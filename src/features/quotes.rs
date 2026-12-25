@@ -1,4 +1,4 @@
-use crate::calendar::{self, Day};
+use crate::features::calendar::{self, Day};
 
 // words and who said them, all old enough to belong to everyone
 const QUOTES: [(&str, &str); 37] = [

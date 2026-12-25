@@ -1,10 +1,15 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use crate::anim::{arrive, ease};
-use crate::calendar;
-use crate::corner;
-use crate::draw::{
+use crate::features::calendar;
+use crate::features::quotes;
+use crate::features::weather::{Sky, Weather};
+use crate::model::{
+    accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
+    Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
+};
+use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
+use crate::platform::draw::{
     w, Canvas, ID2D1Bitmap, ID2D1Brush, ID2D1GradientStopCollection, ID2D1LinearGradientBrush,
     ID2D1SolidColorBrush, IDWriteTextLayout, Matrix3x2, Result, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
@@ -17,24 +22,19 @@ use crate::draw::{
     DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, PCWSTR,
 };
-use crate::fir;
-use crate::firework;
-use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
-use crate::light;
-use crate::model::{
-    accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
-    Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
-};
-use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
-use crate::moon;
-use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
-use crate::quotes;
-use crate::scene::{random, Scene};
+use crate::platform::system;
+use crate::season::corner;
+use crate::season::fir;
+use crate::season::firework;
+use crate::season::moon;
 use crate::season::Season;
 use crate::settings::ClockStyle;
-use crate::system;
-use crate::water::{self, Water};
-use crate::weather::{Sky, Weather};
+use crate::ui::anim::{arrive, ease};
+use crate::ui::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
+use crate::ui::light;
+use crate::ui::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
+use crate::ui::scene::{random, Scene};
+use crate::ui::water::{self, Water};
 
 type Color = [f32; 4];
 

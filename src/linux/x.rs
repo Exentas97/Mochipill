@@ -5,7 +5,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::draw::Result;
+use crate::platform::draw::Result;
 
 x11rb::atom_manager! {
     pub Atoms: AtomsCookie {

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use crate::system::{folders, number, read};
+use crate::platform::system::{folders, number, read};
 
 const CARDS: &str = "/sys/class/drm";
 const HEAT: &str = "/sys/class/hwmon";

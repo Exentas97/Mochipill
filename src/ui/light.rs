@@ -1,4 +1,4 @@
-use crate::corner::mixed;
+use crate::season::corner::mixed;
 
 type Rgb = [f32; 3];
 

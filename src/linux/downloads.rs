@@ -118,7 +118,7 @@ fn changes(mut buffer: &[u8]) -> Vec<Change> {
 }
 
 pub fn show_in_folder(file: &Path) {
-    if crate::media::show_file(file).is_ok() {
+    if crate::platform::media::show_file(file).is_ok() {
         return;
     }
     let _ = Command::new("xdg-open")

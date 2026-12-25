@@ -1,25 +1,25 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use island::anim::{frame_time, Spring};
-use island::apps;
-use island::audio::{self, Audio};
-use island::calls::Calls;
-use island::chime;
-use island::downloads;
-use island::draw::Result;
-use island::inbox::{Inbox, PRIVACY};
-use island::layout::{self, Control};
-use island::media::{Command, MediaWatcher};
+use island::features::chime;
+use island::features::sensors::Sensors;
+use island::features::weather::{Forecast, Place};
 use island::model::{Model, Stats, Update, View};
-use island::motion::Motion;
-use island::power;
-use island::render::Renderer;
-use island::sensors::Sensors;
+use island::platform::apps;
+use island::platform::audio::{self, Audio};
+use island::platform::calls::Calls;
+use island::platform::downloads;
+use island::platform::draw::Result;
+use island::platform::inbox::{Inbox, PRIVACY};
+use island::platform::media::{Command, MediaWatcher};
+use island::platform::power;
+use island::platform::system::{self, CpuMeter};
+use island::platform::update::Updater;
 use island::settings::Settings;
-use island::system::{self, CpuMeter};
-use island::update::Updater;
-use island::weather::{Forecast, Place};
+use island::ui::anim::{frame_time, Spring};
+use island::ui::layout::{self, Control};
+use island::ui::motion::Motion;
+use island::ui::render::Renderer;
 
 use crate::window::Window;
 

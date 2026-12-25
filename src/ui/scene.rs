@@ -1,4 +1,4 @@
-use crate::weather::{Sky, Weather};
+use crate::features::weather::{Sky, Weather};
 
 // what falls or shines behind the home page
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

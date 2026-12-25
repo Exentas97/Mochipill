@@ -1,5 +1,5 @@
-use crate::corner::{mixed, Glow, Spot, Stroke};
-use crate::scene::random;
+use crate::season::corner::{mixed, Glow, Spot, Stroke};
+use crate::ui::scene::random;
 
 struct Twig {
     ends: [Spot; 3],
@@ -146,7 +146,7 @@ pub fn sway(now: f64, open: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::corner::clear;
+    use crate::season::corner::clear;
 
     #[test]
     fn keeps_clear_of_the_page() {

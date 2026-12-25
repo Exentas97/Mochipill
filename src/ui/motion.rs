@@ -1,10 +1,10 @@
-use crate::anim::{ease, RectSpring, Spring};
-use crate::layout::{self, is_small, Control, Rect, Room};
 use crate::model::{Model, Stats, Update, View, SHARES};
-use crate::render::Frame;
-use crate::scene::Scene;
 use crate::season::Season;
 use crate::settings::Theme;
+use crate::ui::anim::{ease, RectSpring, Spring};
+use crate::ui::layout::{self, is_small, Control, Rect, Room};
+use crate::ui::render::Frame;
+use crate::ui::scene::Scene;
 
 const OPEN: f32 = 0.5;
 const CLOSE: f32 = 0.32;
@@ -733,7 +733,7 @@ mod tests {
     #[test]
     fn the_corner_makes_way_without_jumping() {
         let mut model = Model::default();
-        model.today = crate::calendar::Day {
+        model.today = crate::features::calendar::Day {
             year: 2026,
             month: 12,
             day: 25,

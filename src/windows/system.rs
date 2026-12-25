@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
 
-use crate::calendar::Day;
+use crate::features::calendar::Day;
 use crate::model::{Battery, Drive, Locks};
 use crate::settings::Hours;
 

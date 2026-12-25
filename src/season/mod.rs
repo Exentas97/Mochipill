@@ -1,4 +1,9 @@
-use crate::calendar::{self, Day};
+pub mod corner;
+pub mod fir;
+pub mod firework;
+pub mod moon;
+
+use crate::features::calendar::{self, Day};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Season {
@@ -69,7 +74,7 @@ mod tests {
         let mut old = islamic(day(2020, 1, 1));
         for year in 2020..2060 {
             for month in 1..=12 {
-                for d in 1..=crate::calendar::days_in(year, month) {
+                for d in 1..=crate::features::calendar::days_in(year, month) {
                     let new = islamic(day(year, month, d));
                     let next = new == (old.0, old.1 + 1);
                     let turned = new.1 == 1 && old.1 >= 29 && new.0 == old.0 % 12 + 1;

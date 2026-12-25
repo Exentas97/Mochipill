@@ -8,10 +8,10 @@ use std::time::Duration;
 use zbus::blocking::MessageIterator;
 use zbus::zvariant::OwnedValue;
 
-use crate::draw::Result;
-use crate::media::{bus, load_art};
 use crate::model::Message;
-use crate::system::now;
+use crate::platform::draw::Result;
+use crate::platform::media::{bus, load_art};
+use crate::platform::system::now;
 
 // only windows can block them
 pub const PRIVACY: &str = "nothing to allow";

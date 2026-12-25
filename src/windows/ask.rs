@@ -1,4 +1,4 @@
-use island::weather::{self, Place};
+use island::features::weather::{self, Place};
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};

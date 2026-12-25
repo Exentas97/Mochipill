@@ -8,10 +8,10 @@ use std::time::Duration;
 use zbus::blocking::{connection, Connection};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
 
-use crate::draw::Result;
-use crate::http;
 use crate::model::{Art, Media, Service};
-use crate::system::now;
+use crate::platform::draw::Result;
+use crate::platform::http;
+use crate::platform::system::now;
 
 const POLL: Duration = Duration::from_millis(1000);
 const AFTER_COMMAND: Duration = Duration::from_millis(150);

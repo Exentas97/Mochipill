@@ -15,8 +15,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, IsWindowVisible};
 
-use crate::apps;
 use crate::model::{Call, Reply};
+use crate::platform::apps;
 
 const EVERY: Duration = Duration::from_millis(600);
 

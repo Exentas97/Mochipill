@@ -6,12 +6,12 @@ use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event as Sent;
 use x11rb::{CURRENT_TIME, NONE};
 
-use island::anim::Spring;
-use island::draw::*;
+use island::features::weather::{self, Place};
+use island::platform::draw::*;
+use island::platform::system::now;
+use island::platform::x::X;
 use island::settings::Settings;
-use island::system::now;
-use island::weather::{self, Place};
-use island::x::X;
+use island::ui::anim::Spring;
 
 use crate::app::Action;
 use crate::window::{Glass, Screen};

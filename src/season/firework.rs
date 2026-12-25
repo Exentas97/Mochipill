@@ -1,7 +1,7 @@
 use std::f32::consts::{PI, TAU};
 
-use crate::corner::{mixed, Glow, Spot, Stroke};
-use crate::scene::random;
+use crate::season::corner::{mixed, Glow, Spot, Stroke};
+use crate::ui::scene::random;
 
 const MIDDLE: Spot = (27.0, 14.0);
 const TRAILS: u32 = 130;

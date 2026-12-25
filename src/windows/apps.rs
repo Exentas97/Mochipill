@@ -10,8 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
 };
 
+use crate::features::sites::site;
 use crate::model::{Open, Service};
-use crate::sites::site;
 
 pub fn open_services() -> Vec<Open> {
     let mut found = Vec::new();

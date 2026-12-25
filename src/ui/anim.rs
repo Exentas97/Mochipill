@@ -1,4 +1,4 @@
-use crate::layout::Rect;
+use crate::ui::layout::Rect;
 
 const STEP: f32 = 1.0 / 240.0;
 

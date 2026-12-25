@@ -398,7 +398,7 @@ pub fn hit(pill: Rect, point: (f32, f32)) -> Option<Control> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anim::Spring;
+    use crate::ui::anim::Spring;
 
     const ALL: [View; 17] = [
         View::Call,

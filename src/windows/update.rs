@@ -7,7 +7,7 @@ use windows::core::{Error, Result};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
-use crate::http::Request;
+use crate::platform::http::Request;
 
 const HOST: &str = "github.com";
 const REPO: &str = "/Exentas97/Mochipill/releases";

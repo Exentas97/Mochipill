@@ -16,11 +16,12 @@ use x11rb::resource_manager;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{CURRENT_TIME, NONE};
 
-use island::draw::{Canvas, Result};
-use island::layout::{Rect, CANVAS_W};
+use island::features::chime;
 use island::model::Update;
-use island::x::X;
-use island::{chime, power, system};
+use island::platform::draw::{Canvas, Result};
+use island::platform::x::X;
+use island::platform::{power, system};
+use island::ui::layout::{Rect, CANVAS_W};
 
 use crate::app::{App, Event};
 use crate::menu::Menu;
@@ -603,7 +604,7 @@ impl Window {
 fn canvas_size(dpi: u32) -> (i32, i32) {
     let scale = dpi as f32 / 96.0;
     let side = |length: f32| (length * scale).ceil() as i32;
-    (side(CANVAS_W), side(island::layout::CANVAS_H))
+    (side(CANVAS_W), side(island::ui::layout::CANVAS_H))
 }
 
 fn pipe() -> Result<(OwnedFd, OwnedFd)> {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::calendar::{self, Day};
+use crate::features::calendar::{self, Day};
 use crate::model::{Battery, Drive, Locks};
 use crate::settings::Hours;
 

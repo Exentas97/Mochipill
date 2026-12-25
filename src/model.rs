@@ -1,16 +1,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::calendar::Day;
-use crate::layout::{self, Rect, Room};
-use crate::power::Power;
-use crate::scene::Scene;
+use crate::features::calendar::Day;
+use crate::features::sensors::Readings;
+use crate::features::timer::Timer;
+use crate::features::weather::Weather;
+use crate::platform::power::Power;
 use crate::season::Season;
-use crate::sensors::Readings;
 use crate::settings::Settings;
-use crate::timer::Timer;
-use crate::water;
-use crate::weather::Weather;
+use crate::ui::layout::{self, Rect, Room};
+use crate::ui::scene::Scene;
+use crate::ui::water;
 
 // seconds
 const HOVER_IN: f64 = 0.12;
@@ -926,7 +926,7 @@ pub fn accent(bgra: &[u8]) -> Option<[f32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::weather::{Place, Sky};
+    use crate::features::weather::{Place, Sky};
 
     fn volume(level: f32) -> Option<Volume> {
         Some(Volume {

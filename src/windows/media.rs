@@ -13,7 +13,7 @@ use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 use crate::model::{Art, Media};
-use crate::system::now;
+use crate::platform::system::now;
 
 const POLL: Duration = Duration::from_millis(1000);
 const AFTER_COMMAND: Duration = Duration::from_millis(150);

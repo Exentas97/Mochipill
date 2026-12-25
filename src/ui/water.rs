@@ -1,5 +1,5 @@
-use crate::anim::ease;
-use crate::layout::{corner_radius, Rect};
+use crate::ui::anim::ease;
+use crate::ui::layout::{corner_radius, Rect};
 
 const STEP: f32 = 1.0 / 240.0;
 const GRAVITY: f32 = 2200.0;

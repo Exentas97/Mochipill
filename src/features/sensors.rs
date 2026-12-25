@@ -2,9 +2,9 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::gpu::{self, Card, Gpu, Zones};
 use crate::model::Drive;
-use crate::system::{self, now};
+use crate::platform::gpu::{self, Card, Gpu, Zones};
+use crate::platform::system::{self, now};
 
 const EVERY: Duration = Duration::from_secs(1);
 

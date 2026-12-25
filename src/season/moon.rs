@@ -1,5 +1,5 @@
-use crate::corner::{mixed, Spot};
-use crate::scene::random;
+use crate::season::corner::{mixed, Spot};
+use crate::ui::scene::random;
 
 // how far the glow reaches, in radiuses
 pub const REACH: f32 = 1.7;

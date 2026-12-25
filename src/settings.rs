@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::weather::Place;
+use crate::features::weather::Place;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hours {

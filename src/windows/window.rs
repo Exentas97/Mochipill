@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-use island::clipboard;
-use island::draw::Canvas;
-use island::layout::{Rect, CANVAS_W};
+use island::features::weather::Place;
 use island::model::Update;
-use island::system;
-use island::weather::Place;
+use island::platform::clipboard;
+use island::platform::draw::Canvas;
+use island::platform::system;
+use island::ui::layout::{Rect, CANVAS_W};
 
 use crate::app::{App, Event, IDLE_WAIT};
 use crate::ask;

@@ -1,16 +1,16 @@
 use std::cell::RefCell;
 use std::process::{Command, Stdio};
 
-use crate::media;
+use crate::features::sites::site;
 use crate::model::{Open, Service};
-use crate::sites::site;
-use crate::x::{Seen, X};
+use crate::platform::media;
+use crate::platform::x::{Seen, X};
 
 thread_local! {
     static OPEN: RefCell<Option<X>> = const { RefCell::new(None) };
 }
 
-fn with<T>(run: impl FnOnce(&X) -> crate::draw::Result<T>) -> Option<T> {
+fn with<T>(run: impl FnOnce(&X) -> crate::platform::draw::Result<T>) -> Option<T> {
     OPEN.with_borrow_mut(|x| {
         if x.is_none() {
             *x = X::connect().ok();

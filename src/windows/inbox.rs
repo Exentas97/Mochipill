@@ -10,8 +10,8 @@ use windows::UI::Notifications::Management::{
 };
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
 
-use crate::media::load_art;
 use crate::model::Message;
+use crate::platform::media::load_art;
 
 // windows only tells packaged apps by itself, so this has to ask
 const EVERY: Duration = Duration::from_millis(1200);

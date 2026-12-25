@@ -31,8 +31,8 @@ pub fn when_locked(run: impl Fn() + Send + 'static) {
     });
 }
 
-fn wait_for_locks(run: &impl Fn()) -> crate::draw::Result<()> {
-    let bus = crate::media::bus()?;
+fn wait_for_locks(run: &impl Fn()) -> crate::platform::draw::Result<()> {
+    let bus = crate::platform::media::bus()?;
     let messages = zbus::blocking::MessageIterator::from(&bus);
     let dbus = Some("org.freedesktop.DBus");
     for screen in SCREENS {
