@@ -91,7 +91,7 @@ impl Scene {
 }
 
 // 0 to 1, different for each number but always the same for one
-fn random(n: u32) -> f32 {
+pub fn random(n: u32) -> f32 {
     let mut n = n.wrapping_add(1).wrapping_mul(0x9E37_79B9);
     n = (n ^ (n >> 15)).wrapping_mul(0x85EB_CA6B);
     n = (n ^ (n >> 13)).wrapping_mul(0xC2B2_AE35);

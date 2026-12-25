@@ -68,6 +68,8 @@ pub struct Motion {
     scene_seen: Spring,
     season: Option<Season>,
     season_seen: Spring,
+    fir: Spring,
+    fir_size: Spring,
     // the tick glides between rows, and they make way for a new one
     clip: Spring,
     clip_seen: Spring,
@@ -130,6 +132,8 @@ impl Motion {
             scene_seen: Spring::gentle(0.0),
             season: None,
             season_seen: Spring::gentle(0.0),
+            fir: Spring::gentle(0.0),
+            fir_size: Spring::gentle(1.0),
             clip: Spring::fluid(0.0),
             clip_seen: Spring::smooth(0.0),
             clips_moved: Spring::fluid(0.0),
@@ -193,6 +197,14 @@ impl Motion {
         let season = model.season();
         self.season = season.or(self.season);
         self.season_seen.target = on(season.is_some());
+        let room = self.view == View::Clock || !is_small(self.view);
+        self.fir.target = on(room && season == Some(Season::Christmas));
+        // out of the way of buttons and the battery
+        let free = match self.view {
+            View::Clock => model.battery.is_none(),
+            view => view == View::Dashboard,
+        };
+        self.fir_size.target = if free { 1.0 } else { 0.6 };
         self.weather.target = on(model.has_weather());
         self.quote.target = on(model.settings.quote);
         if self.open == 0.0 {
@@ -251,7 +263,8 @@ impl Motion {
 
     pub fn scene_moves(&self) -> bool {
         let page = self.view == View::Dashboard;
-        page && self.scene.is_some() && self.scene_seen.value > 0.0
+        let falls = page && self.scene.is_some() && self.scene_seen.value > 0.0;
+        falls || (self.is_open() && self.fir.value > 0.01)
     }
 
     fn set_clips(&mut self, model: &Model) {
@@ -411,6 +424,8 @@ impl Motion {
             &mut self.colours,
             &mut self.scene_seen,
             &mut self.season_seen,
+            &mut self.fir,
+            &mut self.fir_size,
             &mut self.clip,
             &mut self.clip_seen,
             &mut self.clips_moved,
@@ -483,6 +498,8 @@ impl Motion {
             scene_seen: self.scene_seen.value,
             season: self.season,
             season_seen: self.season_seen.value,
+            fir: self.fir.value.clamp(0.0, 1.0),
+            fir_size: self.fir_size.value,
             clip: self.clip.value,
             clip_seen: self.clip_seen.value,
             clips_moved: self.clips_moved.value,
@@ -710,5 +727,34 @@ mod tests {
             assert_eq!(m.scene, scene);
         }
         assert!(!m.scene_moves());
+    }
+
+    #[test]
+    fn the_fir_branch_makes_way_without_jumping() {
+        let mut model = Model::default();
+        model.today = crate::calendar::Day {
+            year: 2026,
+            month: 12,
+            day: 25,
+        };
+        let mut m = Motion::new(View::Clock, model.room());
+        let mut old = (0.0, 1.0);
+        for (view, seen, size) in [
+            (View::Clock, 1.0, 1.0),
+            (View::Dashboard, 1.0, 1.0),
+            (View::Calendar, 1.0, 0.6),
+            (View::Media, 0.0, 0.6),
+            (View::Clock, 1.0, 1.0),
+        ] {
+            m.aim(view, model.room());
+            for _ in 0..240 {
+                m.follow(&model, 0.0, None);
+                m.step(1.0 / 60.0);
+                let new = (m.fir.value, m.fir_size.value);
+                assert!((new.0 - old.0).abs() < 0.12 && (new.1 - old.1).abs() < 0.06);
+                old = new;
+            }
+            assert!((old.0 - seen).abs() < 0.01 && (old.1 - size).abs() < 0.01);
+        }
     }
 }

@@ -809,8 +809,8 @@ impl Model {
     }
 
     pub fn scene(&self) -> Option<Scene> {
-        if let Some(season) = self.season() {
-            return Some(season.scene());
+        if let Some(scene) = self.season().and_then(Season::scene) {
+            return Some(scene);
         }
         let weather = self.weather.filter(|_| self.settings.effects);
         weather.and_then(Scene::of)

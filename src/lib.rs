@@ -6,6 +6,7 @@ pub mod calls;
 pub mod chime;
 pub mod clipboard;
 pub mod downloads;
+pub mod fir;
 pub mod gpu;
 pub mod http;
 pub mod inbox;

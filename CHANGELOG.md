@@ -31,8 +31,8 @@ Notable changes to this project. The format follows
 - The last five copied texts, one click away. They are only kept in memory, and what
   password managers mark as private is left out.
 - Lock, sleep and restart buttons. Restart asks first.
-- Small lights and falling snow, confetti or stars for Christmas, New Year and Eid.
-  They can be turned off in the right-click menu.
+- A frosted fir branch with warm lights for Christmas, and small lights with confetti
+  or stars for New Year and Eid. They can be turned off in the right-click menu.
 - Colours that slowly go around the edge, for those who want them. Off by default,
   because it keeps the island drawing.
 - Music pauses when the computer is locked.

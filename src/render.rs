@@ -7,17 +7,18 @@ use windows::Win32::Foundation::{BOOL, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
     D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
-    D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
+    D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1LinearGradientBrush,
     ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
-    D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+    D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
+    D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_LINE_JOIN_ROUND,
+    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
@@ -44,6 +45,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::calendar;
+use crate::fir;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
     accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
@@ -170,6 +172,9 @@ pub struct Frame<'a> {
     pub scene_seen: f32,
     pub season: Option<Season>,
     pub season_seen: f32,
+    // fir branches in the corners
+    pub fir: f32,
+    pub fir_size: f32,
     // row of the tick, how visible it is, and rows still on their way down
     pub clip: f32,
     pub clip_seen: f32,
@@ -227,6 +232,8 @@ pub struct Renderer {
     old_cover: Option<Cover>,
     cover_changed: f64,
     splash: Option<Splash>,
+    // painted once
+    fir: Option<ID2D1Bitmap>,
     logo: Option<Cover>,
     old_logo: Option<Cover>,
     logo_changed: f64,
@@ -350,6 +357,7 @@ impl Renderer {
                 logo_changed: f64::NEG_INFINITY,
                 cover_changed: f64::NEG_INFINITY,
                 splash: None,
+                fir: None,
                 wording: Default::default(),
                 now: 0.0,
                 title_scroll: Cell::new(0.0),
@@ -386,6 +394,7 @@ impl Renderer {
         self.update_logo(frame);
         self.update_wording(frame);
         self.update_splash(frame)?;
+        self.update_fir(frame)?;
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -409,6 +418,7 @@ impl Renderer {
         self.fill(pill, radius, BLACK, 1.0 - 0.36 * f.glass)?;
         self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
+        self.fir(f, pill, radius)?;
         let from = layout::target(f.from, f.model.room());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
@@ -1026,6 +1036,116 @@ impl Renderer {
         }
     }
 
+    fn update_fir(&mut self, f: &Frame) -> Result<()> {
+        if f.fir <= 0.0 {
+            self.fir = None;
+        } else if self.fir.is_none() {
+            self.fir = Some(self.fir_branch()?);
+        }
+        Ok(())
+    }
+
+    fn fir_branch(&self) -> Result<ID2D1Bitmap> {
+        let size = D2D_SIZE_F {
+            width: fir::WIDE + fir::SPARE,
+            height: fir::TALL + fir::SPARE,
+        };
+        let at = |(x, y): (f32, f32)| point(x + fir::SPARE, y + fir::SPARE);
+        unsafe {
+            let target = self.d2d_target.CreateCompatibleRenderTarget(
+                Some(&size),
+                None,
+                None,
+                D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+            )?;
+            target.BeginDraw();
+            target.Clear(Some(&color([0.0; 4], 1.0)));
+            for s in fir::strokes() {
+                let brush = target.CreateSolidColorBrush(&color(s.tint, 1.0), None)?;
+                target.DrawLine(at(s.from), at(s.to), &brush, s.width, &self.round);
+            }
+            target.EndDraw(None, None)?;
+            target.GetBitmap()
+        }
+    }
+
+    // frosted fir with warm lights, growing with the corner of the pill
+    fn fir(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        let Some(branch) = self.fir.as_ref().filter(|_| f.fir > 0.0) else {
+            return Ok(());
+        };
+        let size = f.fir_size * radius / layout::corner_radius(f32::MAX);
+        let (sin, cos) = fir::sway(f.now, f.open).sin_cos();
+        // measured from the right corner, so across goes left
+        let turned = Matrix3x2 {
+            M11: -size * cos,
+            M12: size * sin,
+            M21: size * sin,
+            M22: size * cos,
+            M31: pill.x + pill.w,
+            M32: pill.y,
+        };
+        let spare = fir::SPARE;
+        let all = Rect::new(-spare, -spare, fir::WIDE + spare, fir::TALL + spare);
+        self.layer(pill, radius, f.fir, || {
+            let mut before = Matrix3x2::default();
+            unsafe {
+                self.d2d_target.GetTransform(&mut before);
+                self.d2d_target.SetTransform(&turned);
+                self.d2d_target.DrawBitmap(
+                    branch,
+                    Some(&rect(all)),
+                    1.0,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    None,
+                );
+            }
+            let mut lights = fir::LIGHTS.iter().enumerate();
+            let drawn = lights.try_for_each(|(i, &(x, y, big))| {
+                self.fairy_light((x, y), big, fir::shine(i, f.now, f.open))
+            });
+            unsafe { self.d2d_target.SetTransform(&before) };
+            drawn
+        })
+    }
+
+    fn fairy_light(&self, (x, y): (f32, f32), size: f32, shine: f32) -> Result<()> {
+        let stop = |position, tint| D2D1_GRADIENT_STOP {
+            position,
+            color: color(tint, shine),
+        };
+        let radius = 11.0 * size;
+        unsafe {
+            let stops = self.d2d_target.CreateGradientStopCollection(
+                &[
+                    stop(0.0, [1.0, 0.97, 0.88, 1.0]),
+                    stop(0.09, [1.0, 0.90, 0.68, 1.0]),
+                    stop(0.17, [1.0, 0.72, 0.36, 0.50]),
+                    stop(0.45, [1.0, 0.58, 0.22, 0.14]),
+                    stop(1.0, [1.0, 0.50, 0.16, 0.0]),
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                center: point(x, y),
+                gradientOriginOffset: point(0.0, 0.0),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            let brush = self
+                .d2d_target
+                .CreateRadialGradientBrush(&round, None, &stops)?;
+            let spot = D2D1_ELLIPSE {
+                point: point(x, y),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.d2d_target.FillEllipse(&spot, &brush);
+        }
+        Ok(())
+    }
+
     // a string of small lights for the holidays
     fn lights(&self, f: &Frame, pill: Rect) -> Result<()> {
         let Some(season) = f.season.filter(|_| f.season_seen > 0.0) else {
@@ -1033,6 +1153,9 @@ impl Renderer {
         };
         const COUNT: usize = 9;
         let tints = season.lights();
+        if tints.is_empty() {
+            return Ok(());
+        }
         for i in 0..COUNT {
             let along = 0.12 + 0.76 * i as f32 / (COUNT - 1) as f32;
             let Some(&(x, y)) = layout::lower_edge(pill, 2.2, along).last() else {

@@ -20,22 +20,18 @@ impl Season {
         }
     }
 
-    pub fn scene(self) -> Scene {
+    pub fn scene(self) -> Option<Scene> {
         match self {
-            Self::Christmas => Scene::Snow,
-            Self::NewYear => Scene::Confetti,
-            Self::Eid => Scene::Crescent,
+            // has its own fir branches
+            Self::Christmas => None,
+            Self::NewYear => Some(Scene::Confetti),
+            Self::Eid => Some(Scene::Crescent),
         }
     }
 
     pub fn lights(self) -> &'static [[f32; 3]] {
         match self {
-            Self::Christmas => &[
-                [1.0, 0.30, 0.28],
-                GOLD,
-                [0.30, 0.86, 0.50],
-                [0.38, 0.66, 1.0],
-            ],
+            Self::Christmas => &[],
             Self::NewYear => &[GOLD, WHITE, [1.0, 0.52, 0.76]],
             Self::Eid => &[GOLD, [0.42, 0.90, 0.72]],
         }
