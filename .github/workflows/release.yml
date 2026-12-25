@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   linux:
@@ -23,8 +23,6 @@ jobs:
   release:
     needs: linux
     runs-on: windows-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     defaults:
       run:
         shell: bash
@@ -43,10 +41,13 @@ jobs:
         with:
           name: linux
           path: dist
-      - name: Publish
+      - name: Checksums
         run: |
           cd dist
-          files="mochipill-setup.exe mochipill.exe mochipill-linux-amd64.deb mochipill-linux-x86_64"
-          sha256sum $files > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            $files SHA256SUMS.txt
+          sha256sum mochipill-setup.exe mochipill.exe mochipill-linux-amd64.deb mochipill-linux-x86_64 > SHA256SUMS.txt
+      # published by hand, so it carries a person's name
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
