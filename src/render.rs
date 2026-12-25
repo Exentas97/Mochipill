@@ -45,7 +45,9 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::calendar;
+use crate::corner;
 use crate::fir;
+use crate::firework;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::model::{
     accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
@@ -172,9 +174,9 @@ pub struct Frame<'a> {
     pub scene_seen: f32,
     pub season: Option<Season>,
     pub season_seen: f32,
-    // fir branches in the corners
-    pub fir: f32,
-    pub fir_size: f32,
+    // the decoration in the top right corner
+    pub corner: f32,
+    pub corner_size: f32,
     // row of the tick, how visible it is, and rows still on their way down
     pub clip: f32,
     pub clip_seen: f32,
@@ -233,7 +235,7 @@ pub struct Renderer {
     cover_changed: f64,
     splash: Option<Splash>,
     // painted once
-    fir: Option<ID2D1Bitmap>,
+    corner: Option<(Season, ID2D1Bitmap)>,
     logo: Option<Cover>,
     old_logo: Option<Cover>,
     logo_changed: f64,
@@ -357,7 +359,7 @@ impl Renderer {
                 logo_changed: f64::NEG_INFINITY,
                 cover_changed: f64::NEG_INFINITY,
                 splash: None,
-                fir: None,
+                corner: None,
                 wording: Default::default(),
                 now: 0.0,
                 title_scroll: Cell::new(0.0),
@@ -394,7 +396,7 @@ impl Renderer {
         self.update_logo(frame);
         self.update_wording(frame);
         self.update_splash(frame)?;
-        self.update_fir(frame)?;
+        self.update_corner(frame)?;
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -418,7 +420,7 @@ impl Renderer {
         self.fill(pill, radius, BLACK, 1.0 - 0.36 * f.glass)?;
         self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
-        self.fir(f, pill, radius)?;
+        self.corner(f, pill, radius)?;
         let from = layout::target(f.from, f.model.room());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {
@@ -1036,21 +1038,23 @@ impl Renderer {
         }
     }
 
-    fn update_fir(&mut self, f: &Frame) -> Result<()> {
-        if f.fir <= 0.0 {
-            self.fir = None;
-        } else if self.fir.is_none() {
-            self.fir = Some(self.fir_branch()?);
+    fn update_corner(&mut self, f: &Frame) -> Result<()> {
+        let season = f.season.filter(|_| f.corner > 0.0);
+        if season != self.corner.as_ref().map(|(season, _)| *season) {
+            self.corner = match season {
+                Some(season) => Some((season, self.paint_corner(season)?)),
+                None => None,
+            };
         }
         Ok(())
     }
 
-    fn fir_branch(&self) -> Result<ID2D1Bitmap> {
+    fn paint_corner(&self, season: Season) -> Result<ID2D1Bitmap> {
         let size = D2D_SIZE_F {
-            width: fir::WIDE + fir::SPARE,
-            height: fir::TALL + fir::SPARE,
+            width: corner::WIDE + corner::SPARE,
+            height: corner::TALL + corner::SPARE,
         };
-        let at = |(x, y): (f32, f32)| point(x + fir::SPARE, y + fir::SPARE);
+        let at = |(x, y): (f32, f32)| point(x + corner::SPARE, y + corner::SPARE);
         unsafe {
             let target = self.d2d_target.CreateCompatibleRenderTarget(
                 Some(&size),
@@ -1060,7 +1064,7 @@ impl Renderer {
             )?;
             target.BeginDraw();
             target.Clear(Some(&color([0.0; 4], 1.0)));
-            for s in fir::strokes() {
+            for s in season.strokes() {
                 let brush = target.CreateSolidColorBrush(&color(s.tint, 1.0), None)?;
                 target.DrawLine(at(s.from), at(s.to), &brush, s.width, &self.round);
             }
@@ -1069,13 +1073,17 @@ impl Renderer {
         }
     }
 
-    // frosted fir with warm lights, growing with the corner of the pill
-    fn fir(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        let Some(branch) = self.fir.as_ref().filter(|_| f.fir > 0.0) else {
+    // grows with the corner of the pill
+    fn corner(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        let Some((season, painted)) = self.corner.as_ref().filter(|_| f.corner > 0.0) else {
             return Ok(());
         };
-        let size = f.fir_size * radius / layout::corner_radius(f32::MAX);
-        let (sin, cos) = fir::sway(f.now, f.open).sin_cos();
+        let size = f.corner_size * radius / layout::corner_radius(f32::MAX);
+        let turn = match season {
+            Season::Christmas => fir::sway(f.now, f.open),
+            _ => 0.0,
+        };
+        let (sin, cos) = turn.sin_cos();
         // measured from the right corner, so across goes left
         let turned = Matrix3x2 {
             M11: -size * cos,
@@ -1085,31 +1093,33 @@ impl Renderer {
             M31: pill.x + pill.w,
             M32: pill.y,
         };
-        let spare = fir::SPARE;
-        let all = Rect::new(-spare, -spare, fir::WIDE + spare, fir::TALL + spare);
-        self.layer(pill, radius, f.fir, || {
+        let spare = corner::SPARE;
+        let all = Rect::new(-spare, -spare, corner::WIDE + spare, corner::TALL + spare);
+        self.layer(pill, radius, f.corner, || {
             let mut before = Matrix3x2::default();
             unsafe {
                 self.d2d_target.GetTransform(&mut before);
                 self.d2d_target.SetTransform(&turned);
                 self.d2d_target.DrawBitmap(
-                    branch,
+                    painted,
                     Some(&rect(all)),
                     1.0,
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                     None,
                 );
             }
-            let mut lights = fir::LIGHTS.iter().enumerate();
-            let drawn = lights.try_for_each(|(i, &(x, y, big))| {
-                self.fairy_light((x, y), big, fir::shine(i, f.now, f.open))
-            });
+            let light = |(at, size, shine)| self.small_light(at, size, shine);
+            let drawn = match season {
+                Season::Christmas => fir::lights(f.now, f.open).try_for_each(light),
+                Season::NewYear => firework::sparks(f.now, f.open).try_for_each(light),
+                Season::Eid => Ok(()),
+            };
             unsafe { self.d2d_target.SetTransform(&before) };
             drawn
         })
     }
 
-    fn fairy_light(&self, (x, y): (f32, f32), size: f32, shine: f32) -> Result<()> {
+    fn small_light(&self, (x, y): (f32, f32), size: f32, shine: f32) -> Result<()> {
         let stop = |position, tint| D2D1_GRADIENT_STOP {
             position,
             color: color(tint, shine),
@@ -1641,7 +1651,7 @@ impl Renderer {
             let at = (place.x + place.w * 0.575, top + 60.0);
             self.crescent(at, 11.0, SUN, o * 0.85)?;
         }
-        for (i, speck) in scene.specks(f.now).into_iter().enumerate() {
+        for speck in scene.specks(f.now) {
             let (x, y) = (place.x + place.w * speck.x, top + tall * speck.y);
             let o = o * speck.light;
             if scene == Scene::Rain {
@@ -1651,11 +1661,6 @@ impl Renderer {
                 let size = speck.size;
                 let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
                 let tint = match scene {
-                    Scene::Confetti => {
-                        let tints = Season::NewYear.lights();
-                        let [r, g, b] = tints[i % tints.len()];
-                        [r, g, b, 1.0]
-                    }
                     Scene::Crescent => SUN,
                     _ => WHITE,
                 };

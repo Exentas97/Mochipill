@@ -1,20 +1,5 @@
+use crate::corner::{mixed, Glow, Spot, Stroke};
 use crate::scene::random;
-
-// a corner of fir, measured from the corner of the pill: across, then down
-pub const WIDE: f32 = 84.0;
-pub const TALL: f32 = 92.0;
-// room for needles that start outside the pill
-pub const SPARE: f32 = 12.0;
-
-type Spot = (f32, f32);
-
-#[derive(Clone, Copy, Debug)]
-pub struct Stroke {
-    pub from: Spot,
-    pub to: Spot,
-    pub width: f32,
-    pub tint: [f32; 4],
-}
 
 struct Twig {
     ends: [Spot; 3],
@@ -45,7 +30,7 @@ const TWIGS: [Twig; 12] = [
 ];
 
 // where, and how big
-pub const LIGHTS: [(f32, f32, f32); 5] = [
+const LIGHTS: [(f32, f32, f32); 5] = [
     (54.0, 9.5, 0.75),
     (36.0, 23.0, 1.0),
     (19.0, 16.0, 0.7),
@@ -137,12 +122,13 @@ pub fn strokes() -> Vec<Stroke> {
     all
 }
 
-fn mixed(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
+pub fn lights(now: f64, open: f32) -> impl Iterator<Item = Glow> {
+    let lights = LIGHTS.iter().enumerate();
+    lights.map(move |(i, &(x, y, size))| ((x, y), size, shine(i, now, open)))
 }
 
 // how bright a light is, steady while the island is closed
-pub fn shine(light: usize, now: f64, open: f32) -> f32 {
+fn shine(light: usize, now: f64, open: f32) -> f32 {
     let i = light as u32;
     let pace = f64::from(0.7 + 0.6 * random(i + 40));
     let start = f64::from(random(i + 80)) * 6.3;
@@ -160,14 +146,12 @@ pub fn sway(now: f64, open: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::corner::clear;
 
     #[test]
     fn keeps_clear_of_the_page() {
         for s in strokes() {
-            for (x, y) in [s.from, s.to] {
-                assert!(x < WIDE && y < TALL, "{x} {y} is cut off");
-                assert!(x < 27.0 || y < 48.0, "{x} {y} lies on the text");
-            }
+            assert!(clear(s.from) && clear(s.to), "{s:?} is on the text");
         }
     }
 

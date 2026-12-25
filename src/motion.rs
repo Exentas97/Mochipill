@@ -68,8 +68,8 @@ pub struct Motion {
     scene_seen: Spring,
     season: Option<Season>,
     season_seen: Spring,
-    fir: Spring,
-    fir_size: Spring,
+    corner: Spring,
+    corner_size: Spring,
     // the tick glides between rows, and they make way for a new one
     clip: Spring,
     clip_seen: Spring,
@@ -132,8 +132,8 @@ impl Motion {
             scene_seen: Spring::gentle(0.0),
             season: None,
             season_seen: Spring::gentle(0.0),
-            fir: Spring::gentle(0.0),
-            fir_size: Spring::gentle(1.0),
+            corner: Spring::gentle(0.0),
+            corner_size: Spring::gentle(1.0),
             clip: Spring::fluid(0.0),
             clip_seen: Spring::smooth(0.0),
             clips_moved: Spring::fluid(0.0),
@@ -195,16 +195,20 @@ impl Motion {
         self.set_scene(model.scene());
         self.colours.target = on(model.settings.moving_edge);
         let season = model.season();
-        self.season = season.or(self.season);
+        // one is gone before the next comes in
+        if season.is_some() && self.corner.value < 0.01 {
+            self.season = season;
+        }
+        let season = season.filter(|_| season == self.season);
         self.season_seen.target = on(season.is_some());
         let room = self.view == View::Clock || !is_small(self.view);
-        self.fir.target = on(room && season == Some(Season::Christmas));
+        self.corner.target = on(room && season.is_some_and(Season::has_corner));
         // out of the way of buttons and the battery
         let free = match self.view {
             View::Clock => model.battery.is_none(),
             view => view == View::Dashboard,
         };
-        self.fir_size.target = if free { 1.0 } else { 0.6 };
+        self.corner_size.target = if free { 1.0 } else { 0.6 };
         self.weather.target = on(model.has_weather());
         self.quote.target = on(model.settings.quote);
         if self.open == 0.0 {
@@ -264,7 +268,7 @@ impl Motion {
     pub fn scene_moves(&self) -> bool {
         let page = self.view == View::Dashboard;
         let falls = page && self.scene.is_some() && self.scene_seen.value > 0.0;
-        falls || (self.is_open() && self.fir.value > 0.01)
+        falls || (self.is_open() && self.corner.value > 0.01)
     }
 
     fn set_clips(&mut self, model: &Model) {
@@ -424,8 +428,8 @@ impl Motion {
             &mut self.colours,
             &mut self.scene_seen,
             &mut self.season_seen,
-            &mut self.fir,
-            &mut self.fir_size,
+            &mut self.corner,
+            &mut self.corner_size,
             &mut self.clip,
             &mut self.clip_seen,
             &mut self.clips_moved,
@@ -498,8 +502,8 @@ impl Motion {
             scene_seen: self.scene_seen.value,
             season: self.season,
             season_seen: self.season_seen.value,
-            fir: self.fir.value.clamp(0.0, 1.0),
-            fir_size: self.fir_size.value,
+            corner: self.corner.value.clamp(0.0, 1.0),
+            corner_size: self.corner_size.value,
             clip: self.clip.value,
             clip_seen: self.clip_seen.value,
             clips_moved: self.clips_moved.value,
@@ -730,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fir_branch_makes_way_without_jumping() {
+    fn the_corner_makes_way_without_jumping() {
         let mut model = Model::default();
         model.today = crate::calendar::Day {
             year: 2026,
@@ -750,7 +754,7 @@ mod tests {
             for _ in 0..240 {
                 m.follow(&model, 0.0, None);
                 m.step(1.0 / 60.0);
-                let new = (m.fir.value, m.fir_size.value);
+                let new = (m.corner.value, m.corner_size.value);
                 assert!((new.0 - old.0).abs() < 0.12 && (new.1 - old.1).abs() < 0.06);
                 old = new;
             }
