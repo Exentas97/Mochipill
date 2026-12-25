@@ -7,6 +7,7 @@ pub mod chime;
 pub mod clipboard;
 pub mod corner;
 pub mod downloads;
+pub mod draw;
 pub mod fir;
 pub mod firework;
 pub mod gpu;

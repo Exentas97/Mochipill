@@ -1,53 +1,22 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::mem::ManuallyDrop;
-
-use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
-use windows::Foundation::Numerics::Matrix3x2;
-use windows::Win32::Foundation::{BOOL, RECT};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
-    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
-    D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U,
-};
-use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
-    ID2D1GradientStopCollection, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1SolidColorBrush,
-    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
-    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-    D2D1_BITMAP_PROPERTIES, D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND,
-    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_WRAP,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
-    D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-};
-use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
-    IDWriteTextLayout1, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_LIGHT,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
-};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, SelectObject,
-    BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
-};
-use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
-    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
-};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 
 use crate::anim::{arrive, ease};
 use crate::calendar;
 use crate::corner;
+use crate::draw::{
+    w, Canvas, ID2D1Bitmap, ID2D1Brush, ID2D1GradientStopCollection, ID2D1LinearGradientBrush,
+    ID2D1SolidColorBrush, IDWriteTextLayout, Matrix3x2, Result, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+    D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+    D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BRUSH_PROPERTIES, D2D1_COLOR_F,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_EXTEND_MODE_WRAP, D2D1_GAMMA_2_2, D2D1_GRADIENT_STOP,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_ROUNDED_RECT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_F, DWRITE_FONT_WEIGHT,
+    DWRITE_FONT_WEIGHT_LIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, PCWSTR,
+};
 use crate::fir;
 use crate::firework;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
@@ -227,15 +196,7 @@ struct Cover {
 }
 
 pub struct Renderer {
-    factory: ID2D1Factory,
-    d2d_target: ID2D1DCRenderTarget,
-    round: ID2D1StrokeStyle,
-    dwrite: IDWriteFactory,
-    wic: IWICImagingFactory,
     canvas: Canvas,
-    icon_font: PCWSTR,
-    text_font: PCWSTR,
-    display_font: PCWSTR,
     cover: Option<Cover>,
     old_cover: Option<Cover>,
     cover_changed: f64,
@@ -259,137 +220,42 @@ pub struct Renderer {
     scale: f32,
 }
 
-struct Canvas {
-    dc: HDC,
-    bitmap: HBITMAP,
-    previous: HGDIOBJ,
-    bits: *mut u8,
-    width: i32,
-    height: i32,
-}
-
-impl Canvas {
-    fn new(width: i32, height: i32) -> Result<Self> {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height, // top row first
-                biPlanes: 1,
-                biBitCount: 32,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let mut bits = std::ptr::null_mut();
-            let bitmap = match CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, None, 0) {
-                Ok(bitmap) => bitmap,
-                Err(e) => {
-                    let _ = DeleteDC(dc);
-                    return Err(e);
-                }
-            };
-            let previous = SelectObject(dc, bitmap);
-            Ok(Self {
-                dc,
-                bitmap,
-                previous,
-                bits: bits.cast(),
-                width,
-                height,
-            })
-        }
-    }
-}
-
-impl Drop for Canvas {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.previous);
-            let _ = DeleteObject(self.bitmap);
-            let _ = DeleteDC(self.dc);
-        }
-    }
-}
-
 impl Renderer {
     pub fn new(dpi: u32) -> Result<Self> {
         let scale = dpi as f32 / 96.0;
         let canvas = Canvas::new(
             (CANVAS_W * scale).ceil() as i32,
             (CANVAS_H * scale).ceil() as i32,
+            dpi as f32,
         )?;
-        unsafe {
-            let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let target = factory.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: pixel_format(),
-                dpiX: dpi as f32,
-                dpiY: dpi as f32,
-                usage: D2D1_RENDER_TARGET_USAGE_NONE,
-                minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
-            })?;
-            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let icon_font = first_installed(
-                &dwrite,
-                &[w!("Segoe Fluent Icons"), w!("Segoe MDL2 Assets")],
-            )?;
-            let text_font =
-                first_installed(&dwrite, &[w!("Segoe UI Variable Text"), w!("Segoe UI")])?;
-            let display_font =
-                first_installed(&dwrite, &[w!("Segoe UI Variable Display"), w!("Segoe UI")])?;
-            let round = factory.CreateStrokeStyle(
-                &D2D1_STROKE_STYLE_PROPERTIES {
-                    startCap: D2D1_CAP_STYLE_ROUND,
-                    endCap: D2D1_CAP_STYLE_ROUND,
-                    dashCap: D2D1_CAP_STYLE_ROUND,
-                    lineJoin: D2D1_LINE_JOIN_ROUND,
-                    miterLimit: 1.0,
-                    dashStyle: D2D1_DASH_STYLE_SOLID,
-                    dashOffset: 0.0,
-                },
-                None,
-            )?;
-            Ok(Self {
-                factory,
-                round,
-                d2d_target: target,
-                dwrite,
-                wic: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
-                canvas,
-                icon_font,
-                text_font,
-                display_font,
-                cover: None,
-                old_cover: None,
-                logo: None,
-                old_logo: None,
-                logo_changed: f64::NEG_INFINITY,
-                cover_changed: f64::NEG_INFINITY,
-                splash: None,
-                corner: None,
-                wording: Default::default(),
-                now: 0.0,
-                title_scroll: Cell::new(0.0),
-                title_overflow: Cell::new(0.0),
-                face: Cell::new(None),
-                metal: Cell::new(0.0),
-                grain: None,
-                gradients: RefCell::default(),
-                scale: dpi as f32 / 96.0,
-            })
-        }
+        Ok(Self {
+            canvas,
+            cover: None,
+            old_cover: None,
+            logo: None,
+            old_logo: None,
+            logo_changed: f64::NEG_INFINITY,
+            cover_changed: f64::NEG_INFINITY,
+            splash: None,
+            corner: None,
+            wording: Default::default(),
+            now: 0.0,
+            title_scroll: Cell::new(0.0),
+            title_overflow: Cell::new(0.0),
+            face: Cell::new(None),
+            metal: Cell::new(0.0),
+            grain: None,
+            gradients: RefCell::default(),
+            scale: dpi as f32 / 96.0,
+        })
     }
 
     pub fn title_overflow(&self) -> f32 {
         self.title_overflow.get()
     }
 
-    pub fn dc(&self) -> HDC {
-        self.canvas.dc
+    pub fn canvas(&self) -> &Canvas {
+        &self.canvas
     }
 
     pub fn size(&self) -> (i32, i32) {
@@ -397,11 +263,7 @@ impl Renderer {
     }
 
     pub fn pixels(&self) -> &[u8] {
-        let len = self.canvas.width as usize * self.canvas.height as usize * 4;
-        unsafe {
-            let _ = GdiFlush();
-            std::slice::from_raw_parts(self.canvas.bits, len)
-        }
+        self.canvas.pixels()
     }
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
@@ -412,21 +274,11 @@ impl Renderer {
         self.update_splash(frame)?;
         self.update_corner(frame)?;
         if self.grain.is_none() {
-            self.grain = Some(self.bitmap(GRAIN, GRAIN, &grain())?);
+            self.grain = Some(self.canvas.bitmap(GRAIN, GRAIN, &grain())?);
         }
-        let bounds = RECT {
-            left: 0,
-            top: 0,
-            right: self.canvas.width,
-            bottom: self.canvas.height,
-        };
-        unsafe {
-            self.d2d_target.BindDC(self.canvas.dc, &bounds)?;
-            self.d2d_target.BeginDraw();
-            self.d2d_target.Clear(Some(&color([0.0; 4], 1.0)));
-        }
+        self.canvas.begin()?;
         let drawn = self.draw_island(frame);
-        unsafe { self.d2d_target.EndDraw(None, None) }?;
+        self.canvas.end()?;
         drawn
     }
 
@@ -457,11 +309,12 @@ impl Renderer {
             self.inside(pill, radius, draw)?;
         } else {
             unsafe {
-                self.d2d_target
+                self.canvas
+                    .target
                     .PushAxisAlignedClip(&rect(pill), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
             let drawn = draw();
-            unsafe { self.d2d_target.PopAxisAlignedClip() };
+            unsafe { self.canvas.target.PopAxisAlignedClip() };
             drawn?;
         }
         self.hairline(pill, radius, f.glass)?;
@@ -501,7 +354,7 @@ impl Renderer {
             return Ok(());
         };
         unsafe {
-            let brush = self.d2d_target.CreateBitmapBrush(
+            let brush = self.canvas.target.CreateBitmapBrush(
                 grain,
                 Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
                     extendModeX: D2D1_EXTEND_MODE_WRAP,
@@ -517,7 +370,8 @@ impl Renderer {
                     },
                 }),
             )?;
-            self.d2d_target
+            self.canvas
+                .target
                 .FillRoundedRectangle(&rounded(pill, radius), &brush);
         }
         Ok(())
@@ -525,7 +379,8 @@ impl Renderer {
 
     fn fill_with(&self, r: Rect, radius: f32, brush: &ID2D1Brush) {
         unsafe {
-            self.d2d_target
+            self.canvas
+                .target
                 .FillRoundedRectangle(&rounded(r, radius), brush)
         };
     }
@@ -550,7 +405,7 @@ impl Renderer {
             })
             .collect();
         let stops = unsafe {
-            self.d2d_target.CreateGradientStopCollection(
+            self.canvas.target.CreateGradientStopCollection(
                 &list,
                 D2D1_GAMMA_2_2,
                 D2D1_EXTEND_MODE_CLAMP,
@@ -572,8 +427,11 @@ impl Renderer {
         };
         let stops = self.stops(shades)?;
         let brush = unsafe {
-            self.d2d_target
-                .CreateLinearGradientBrush(&ends, Some(&see_through(opacity)), &stops)?
+            self.canvas.target.CreateLinearGradientBrush(
+                &ends,
+                Some(&see_through(opacity)),
+                &stops,
+            )?
         };
         Ok(brush.into())
     }
@@ -593,7 +451,7 @@ impl Renderer {
         };
         let stops = self.stops(shades)?;
         let brush = unsafe {
-            self.d2d_target.CreateRadialGradientBrush(
+            self.canvas.target.CreateRadialGradientBrush(
                 &round,
                 Some(&see_through(opacity)),
                 &stops,
@@ -616,7 +474,8 @@ impl Renderer {
         let rim = self.fade_between(&rim, down, opacity)?;
         let edge = Rect::new(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0);
         unsafe {
-            self.d2d_target
+            self.canvas
+                .target
                 .DrawRoundedRectangle(&rounded(edge, radius - 0.5), &rim, 1.0, None);
         }
         Ok(())
@@ -647,8 +506,11 @@ impl Renderer {
         let glint = self.fade_around(&glint, at, (pill.w * 0.34, pill.h * 0.5), 1.0)?;
         let edge = rounded(edge, radius - 0.5);
         unsafe {
-            self.d2d_target.DrawRoundedRectangle(&edge, &rim, 1.0, None);
-            self.d2d_target
+            self.canvas
+                .target
+                .DrawRoundedRectangle(&edge, &rim, 1.0, None);
+            self.canvas
+                .target
                 .DrawRoundedRectangle(&edge, &glint, 1.0, None);
         }
         Ok(())
@@ -671,7 +533,7 @@ impl Renderer {
         let middle = (pill.center_x(), pill.y + pill.h / 2.0);
         let edge = Rect::new(pill.x + 0.7, pill.y + 0.7, pill.w - 1.4, pill.h - 1.4);
         unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
+            let stops = self.canvas.target.CreateGradientStopCollection(
                 &[
                     stop(0.0, first),
                     stop(0.5, [1.0, 0.45, 0.68]),
@@ -685,10 +547,15 @@ impl Renderer {
                 endPoint: point(middle.0 + x, middle.1 + y),
             };
             let brush = self
-                .d2d_target
+                .canvas
+                .target
                 .CreateLinearGradientBrush(&ends, None, &stops)?;
-            self.d2d_target
-                .DrawRoundedRectangle(&rounded(edge, radius - 0.7), &brush, 1.4, None);
+            self.canvas.target.DrawRoundedRectangle(
+                &rounded(edge, radius - 0.7),
+                &brush,
+                1.4,
+                None,
+            );
         }
         Ok(())
     }
@@ -792,7 +659,7 @@ impl Renderer {
             M32: y,
             ..Matrix3x2::identity()
         };
-        unsafe { self.d2d_target.SetTransform(&transform) };
+        unsafe { self.canvas.target.SetTransform(&transform) };
     }
 
     fn scaled(
@@ -811,7 +678,7 @@ impl Renderer {
         draw: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         let mut before = Matrix3x2::default();
-        unsafe { self.d2d_target.GetTransform(&mut before) };
+        unsafe { self.canvas.target.GetTransform(&mut before) };
         let transform = Matrix3x2 {
             M11: before.M11 * wide,
             M22: before.M22 * tall,
@@ -819,9 +686,9 @@ impl Renderer {
             M32: before.M32 + before.M22 * y * (1.0 - tall),
             ..before
         };
-        unsafe { self.d2d_target.SetTransform(&transform) };
+        unsafe { self.canvas.target.SetTransform(&transform) };
         let drawn = draw();
-        unsafe { self.d2d_target.SetTransform(&before) };
+        unsafe { self.canvas.target.SetTransform(&before) };
         drawn
     }
 
@@ -873,15 +740,15 @@ impl Renderer {
 
     fn shifted(&self, (x, y): (f32, f32), draw: impl FnOnce() -> Result<()>) -> Result<()> {
         let mut before = Matrix3x2::default();
-        unsafe { self.d2d_target.GetTransform(&mut before) };
+        unsafe { self.canvas.target.GetTransform(&mut before) };
         let transform = Matrix3x2 {
             M31: before.M31 + before.M11 * x,
             M32: before.M32 + before.M22 * y,
             ..before
         };
-        unsafe { self.d2d_target.SetTransform(&transform) };
+        unsafe { self.canvas.target.SetTransform(&transform) };
         let drawn = draw();
-        unsafe { self.d2d_target.SetTransform(&before) };
+        unsafe { self.canvas.target.SetTransform(&before) };
         drawn
     }
 
@@ -1015,7 +882,8 @@ impl Renderer {
         let rim = [(0.0, [1.0, 1.0, 1.0, 0.42]), (0.6, [1.0, 1.0, 1.0, 0.06])];
         let rim = self.fade_between(&rim, down, f.art_opacity)?;
         unsafe {
-            self.d2d_target
+            self.canvas
+                .target
                 .DrawRoundedRectangle(&rounded(edge, radius - 0.5), &rim, 1.0, None);
         }
         let hover = f.hover[Control::Cover.slot()] * f.art_opacity;
@@ -1212,7 +1080,7 @@ impl Renderer {
                 // twice as fine, because it turns
                 let side = 2.0 * moon::REACH * moon::RADIUS * self.scale * 2.0;
                 let side = side.ceil() as u32;
-                return self.bitmap(side, side, &moon::paint(side as usize));
+                return self.canvas.bitmap(side, side, &moon::paint(side as usize));
             }
         };
         let size = D2D_SIZE_F {
@@ -1220,22 +1088,15 @@ impl Renderer {
             height: corner::TALL + corner::SPARE,
         };
         let at = |(x, y): (f32, f32)| point(x + corner::SPARE, y + corner::SPARE);
-        unsafe {
-            let target = self.d2d_target.CreateCompatibleRenderTarget(
-                Some(&size),
-                None,
-                None,
-                D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
-            )?;
-            target.BeginDraw();
-            target.Clear(Some(&color([0.0; 4], 1.0)));
+        self.canvas.picture(size, |target| {
             for s in strokes {
-                let brush = target.CreateSolidColorBrush(&color(s.tint, 1.0), None)?;
-                target.DrawLine(at(s.from), at(s.to), &brush, s.width, &self.round);
+                unsafe {
+                    let brush = target.CreateSolidColorBrush(&color(s.tint, 1.0), None)?;
+                    target.DrawLine(at(s.from), at(s.to), &brush, s.width, &self.canvas.round);
+                }
             }
-            target.EndDraw(None, None)?;
-            target.GetBitmap()
-        }
+            Ok(())
+        })
     }
 
     // grows with the corner of the pill
@@ -1275,9 +1136,9 @@ impl Renderer {
         self.layer(pill, radius, f.corner, || {
             let mut before = Matrix3x2::default();
             unsafe {
-                self.d2d_target.GetTransform(&mut before);
-                self.d2d_target.SetTransform(&turned);
-                self.d2d_target.DrawBitmap(
+                self.canvas.target.GetTransform(&mut before);
+                self.canvas.target.SetTransform(&turned);
+                self.canvas.target.DrawBitmap(
                     painted,
                     Some(&rect(whole)),
                     1.0,
@@ -1291,7 +1152,7 @@ impl Renderer {
                 Season::NewYear => firework::sparks(f.now, f.open).try_for_each(light),
                 Season::Eid => Ok(()),
             };
-            unsafe { self.d2d_target.SetTransform(&before) };
+            unsafe { self.canvas.target.SetTransform(&before) };
             drawn
         })
     }
@@ -1303,7 +1164,7 @@ impl Renderer {
         };
         let radius = 11.0 * size;
         unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
+            let stops = self.canvas.target.CreateGradientStopCollection(
                 &[
                     stop(0.0, [1.0, 0.97, 0.88, 1.0]),
                     stop(0.09, [1.0, 0.90, 0.68, 1.0]),
@@ -1321,14 +1182,15 @@ impl Renderer {
                 radiusY: radius,
             };
             let brush = self
-                .d2d_target
+                .canvas
+                .target
                 .CreateRadialGradientBrush(&round, None, &stops)?;
             let spot = D2D1_ELLIPSE {
                 point: point(x, y),
                 radiusX: radius,
                 radiusY: radius,
             };
-            self.d2d_target.FillEllipse(&spot, &brush);
+            self.canvas.target.FillEllipse(&spot, &brush);
         }
         Ok(())
     }
@@ -1359,15 +1221,11 @@ impl Renderer {
     }
 
     fn stroke(&self, points: &[D2D_POINT_2F], width: f32, brush: &ID2D1Brush) -> Result<()> {
+        let path = self.canvas.path(points, false)?;
         unsafe {
-            let path = self.factory.CreatePathGeometry()?;
-            let sink = path.Open()?;
-            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_HOLLOW);
-            sink.AddLines(&points[1..]);
-            sink.EndFigure(D2D1_FIGURE_END_OPEN);
-            sink.Close()?;
-            self.d2d_target
-                .DrawGeometry(&path, brush, width, &self.round);
+            self.canvas
+                .target
+                .DrawGeometry(&path, brush, width, &self.canvas.round);
         }
         Ok(())
     }
@@ -1550,8 +1408,11 @@ impl Renderer {
             let picture = splash
                 .water
                 .paint(self.scale, light, light.map(|c| c * 0.74));
-            splash.bitmap =
-                Some(self.bitmap(picture.width as u32, picture.height as u32, &picture.bgra)?);
+            splash.bitmap = Some(self.canvas.bitmap(
+                picture.width as u32,
+                picture.height as u32,
+                &picture.bgra,
+            )?);
         }
         self.splash = Some(splash);
         Ok(())
@@ -1571,7 +1432,7 @@ impl Renderer {
                 size.width / self.scale,
                 size.height / self.scale,
             ));
-            self.d2d_target.DrawBitmap(
+            self.canvas.target.DrawBitmap(
                 bitmap,
                 Some(&place),
                 1.0,
@@ -1593,40 +1454,10 @@ impl Renderer {
         opacity: f32,
         draw: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        unsafe {
-            let shape = self
-                .factory
-                .CreateRoundedRectangleGeometry(&rounded(pill, radius))?;
-            let layer = D2D1_LAYER_PARAMETERS {
-                contentBounds: rect(pill),
-                geometricMask: ManuallyDrop::new(Some(shape.cast()?)),
-                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                maskTransform: Matrix3x2::identity(),
-                opacity,
-                opacityBrush: ManuallyDrop::new(None),
-                layerOptions: D2D1_LAYER_OPTIONS_NONE,
-            };
-            self.d2d_target.PushLayer(&layer, None);
-            let drawn = draw();
-            self.d2d_target.PopLayer();
-            drop(ManuallyDrop::into_inner(layer.geometricMask));
-            drawn
-        }
-    }
-
-    fn bitmap(&self, width: u32, height: u32, bgra: &[u8]) -> Result<ID2D1Bitmap> {
-        unsafe {
-            self.d2d_target.CreateBitmap(
-                D2D_SIZE_U { width, height },
-                Some(bgra.as_ptr().cast()),
-                width * 4,
-                &D2D1_BITMAP_PROPERTIES {
-                    pixelFormat: pixel_format(),
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                },
-            )
-        }
+        self.canvas.push_layer(&rounded(pill, radius), opacity)?;
+        let drawn = draw();
+        self.canvas.pop_layer();
+        drawn
     }
 
     pub fn note_width(&self, note: &Note) -> f32 {
@@ -1725,7 +1556,7 @@ impl Renderer {
         };
         let start = p.x + p.w * drift * 0.6;
         unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
+            let stops = self.canvas.target.CreateGradientStopCollection(
                 &[
                     stop(0.0, [1.0, 0.30, 0.62]),
                     stop(0.42, [0.62, 0.11, 0.38]),
@@ -1734,7 +1565,7 @@ impl Renderer {
                 D2D1_GAMMA_2_2,
                 D2D1_EXTEND_MODE_CLAMP,
             )?;
-            let brush = self.d2d_target.CreateLinearGradientBrush(
+            let brush = self.canvas.target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: point(start, p.y),
                     endPoint: point(start + p.w, p.y + p.h),
@@ -1742,7 +1573,8 @@ impl Renderer {
                 None,
                 &stops,
             )?;
-            self.d2d_target
+            self.canvas
+                .target
                 .FillRoundedRectangle(&rounded(p, layout::corner_radius(p.h)), &brush);
         }
 
@@ -2345,12 +2177,12 @@ impl Renderer {
         };
         let brush = self.brush(tint, opacity)?;
         let line = |x: f32, top: f32, bottom: f32, width: f32| unsafe {
-            self.d2d_target.DrawLine(
+            self.canvas.target.DrawLine(
                 at(x, top),
                 at(x, bottom),
                 &brush,
                 width * scale,
-                &self.round,
+                &self.canvas.round,
             );
         };
         let triangle = match control {
@@ -2386,25 +2218,14 @@ impl Renderer {
         brush: &ID2D1SolidColorBrush,
         rounding: f32,
     ) -> Result<()> {
-        let shape = self.polygon(points)?;
+        let shape = self.canvas.path(points, true)?;
         unsafe {
-            self.d2d_target.FillGeometry(&shape, brush, None);
-            self.d2d_target
-                .DrawGeometry(&shape, brush, rounding, &self.round);
+            self.canvas.target.FillGeometry(&shape, brush, None);
+            self.canvas
+                .target
+                .DrawGeometry(&shape, brush, rounding, &self.canvas.round);
         }
         Ok(())
-    }
-
-    fn polygon(&self, points: &[D2D_POINT_2F]) -> Result<ID2D1PathGeometry> {
-        unsafe {
-            let shape = self.factory.CreatePathGeometry()?;
-            let sink = shape.Open()?;
-            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLines(&points[1..]);
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink.Close()?;
-            Ok(shape)
-        }
     }
 
     fn bars(&self, f: &Frame, media: &Media) -> Result<()> {
@@ -2469,7 +2290,7 @@ impl Renderer {
             radiusX: size,
             radiusY: size,
         };
-        unsafe { self.d2d_target.FillEllipse(&spot, &brush) };
+        unsafe { self.canvas.target.FillEllipse(&spot, &brush) };
         Ok(())
     }
 
@@ -2491,7 +2312,7 @@ impl Renderer {
         let shades = [(0.15, tints[0]), (0.85, tints[1])];
         unsafe {
             let track = self.brush([1.0, 1.0, 1.0, 0.10], opacity)?;
-            self.d2d_target.DrawEllipse(&around, &track, WIDE, None);
+            self.canvas.target.DrawEllipse(&around, &track, WIDE, None);
         }
         let value = value.clamp(0.0, 1.0);
         if value < 0.004 {
@@ -2530,7 +2351,7 @@ impl Renderer {
                 M31: r.x + (r.w - size.width * scale) / 2.0,
                 M32: r.y + (r.h - size.height * scale) / 2.0,
             };
-            let brush = self.d2d_target.CreateBitmapBrush(
+            let brush = self.canvas.target.CreateBitmapBrush(
                 bitmap,
                 Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
                     extendModeX: D2D1_EXTEND_MODE_CLAMP,
@@ -2539,7 +2360,8 @@ impl Renderer {
                 }),
                 Some(&D2D1_BRUSH_PROPERTIES { opacity, transform }),
             )?;
-            self.d2d_target
+            self.canvas
+                .target
                 .FillRoundedRectangle(&rounded(r, radius), &brush);
         }
         Ok(())
@@ -2584,42 +2406,13 @@ impl Renderer {
 
     fn decode(&self, bytes: &[u8]) -> Result<(ID2D1Bitmap, Option<[f32; 3]>)> {
         const SHORT_SIDE: f32 = 132.0;
-        unsafe {
-            let stream = self.wic.CreateStream()?;
-            stream.InitializeFromMemory(bytes)?;
-            let decoder = self.wic.CreateDecoderFromStream(
-                &stream,
-                std::ptr::null(),
-                WICDecodeMetadataCacheOnDemand,
-            )?;
-            let source = decoder.GetFrame(0)?;
-            let (mut w, mut h) = (0, 0);
-            source.GetSize(&mut w, &mut h)?;
-            let shrink = (SHORT_SIDE / w.min(h).max(1) as f32).min(1.0);
-            let w = ((w as f32 * shrink).round() as u32).max(1);
-            let h = ((h as f32 * shrink).round() as u32).max(1);
-            let scaler = self.wic.CreateBitmapScaler()?;
-            scaler.Initialize(&source, w, h, WICBitmapInterpolationModeFant)?;
-            let converter = self.wic.CreateFormatConverter()?;
-            converter.Initialize(
-                &scaler,
-                &GUID_WICPixelFormat32bppPBGRA,
-                WICBitmapDitherTypeNone,
-                None,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )?;
-            let stride = w * 4;
-            let mut pixels = vec![0u8; (stride * h) as usize];
-            converter.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
-            let bitmap = self.bitmap(w, h, &pixels)?;
-            Ok((bitmap, accent(&pixels)))
-        }
+        let (w, h, pixels) = self.canvas.decode(bytes, SHORT_SIDE)?;
+        Ok((self.canvas.bitmap(w, h, &pixels)?, accent(&pixels)))
     }
 
     fn icon(&self, glyph: &str, r: Rect, size: f32, tint: Color, opacity: f32) -> Result<()> {
         self.write(
-            self.icon_font,
+            self.canvas.icon_font,
             glyph,
             r,
             size,
@@ -2722,15 +2515,16 @@ impl Renderer {
             let brush = self.fading_edges(r, edges, tint, opacity)?;
             unsafe {
                 line.SetMaxWidth(r.w + hidden + 1.0)?;
-                self.d2d_target
+                self.canvas
+                    .target
                     .PushAxisAlignedClip(&rect(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                self.d2d_target.DrawTextLayout(
+                self.canvas.target.DrawTextLayout(
                     point(r.x - scrolled, r.y),
                     line,
                     &brush,
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
-                self.d2d_target.PopAxisAlignedClip();
+                self.canvas.target.PopAxisAlignedClip();
             }
             return Ok(());
         }
@@ -2756,7 +2550,7 @@ impl Renderer {
             self.brush(tint, opacity)?.into()
         };
         unsafe {
-            self.d2d_target.DrawTextLayout(
+            self.canvas.target.DrawTextLayout(
                 point(r.x, r.y),
                 line,
                 &brush,
@@ -2781,7 +2575,7 @@ impl Renderer {
         let first = if left > 0.0 { 0.0 } else { a };
         let last = if right > 0.0 { 0.0 } else { a };
         unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
+            let stops = self.canvas.target.CreateGradientStopCollection(
                 &[
                     stop(0.0, first),
                     stop(left, a),
@@ -2791,7 +2585,7 @@ impl Renderer {
                 D2D1_GAMMA_2_2,
                 D2D1_EXTEND_MODE_CLAMP,
             )?;
-            self.d2d_target.CreateLinearGradientBrush(
+            self.canvas.target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: point(area.x, 0.0),
                     endPoint: point(area.x + area.w, 0.0),
@@ -2804,9 +2598,9 @@ impl Renderer {
 
     fn font(&self, size: f32) -> PCWSTR {
         if size >= DISPLAY_SIZE {
-            self.display_font
+            self.canvas.display_font
         } else {
-            self.text_font
+            self.canvas.text_font
         }
     }
 
@@ -2826,37 +2620,13 @@ impl Renderer {
         weight: DWRITE_FONT_WEIGHT,
         align: DWRITE_TEXT_ALIGNMENT,
     ) -> Result<IDWriteTextLayout> {
-        unsafe {
-            let format = self.dwrite.CreateTextFormat(
-                font,
-                None::<&IDWriteFontCollection>,
-                weight,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                w!(""),
-            )?;
-            format.SetTextAlignment(align)?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            let text = HSTRING::from(text);
-            let line = self
-                .dwrite
-                .CreateTextLayout(text.as_wide(), &format, width, height)?;
-            if size >= DISPLAY_SIZE {
-                let whole = DWRITE_TEXT_RANGE {
-                    startPosition: 0,
-                    length: text.len() as u32,
-                };
-                line.cast::<IDWriteTextLayout1>()?.SetCharacterSpacing(
-                    0.0,
-                    size * -0.02,
-                    0.0,
-                    whole,
-                )?;
-            }
-            Ok(line)
-        }
+        let spacing = if size >= DISPLAY_SIZE {
+            size * -0.02
+        } else {
+            0.0
+        };
+        self.canvas
+            .line(font, text, (width, height), size, weight, align, spacing)
     }
 
     fn fill(&self, r: Rect, radius: f32, tint: Color, opacity: f32) -> Result<()> {
@@ -2871,9 +2641,10 @@ impl Renderer {
                     radiusX: r.w / 2.0,
                     radiusY: r.h / 2.0,
                 };
-                self.d2d_target.FillEllipse(&circle, &brush);
+                self.canvas.target.FillEllipse(&circle, &brush);
             } else {
-                self.d2d_target
+                self.canvas
+                    .target
                     .FillRoundedRectangle(&rounded(r, radius), &brush);
             }
         }
@@ -2882,31 +2653,10 @@ impl Renderer {
 
     fn brush(&self, tint: Color, opacity: f32) -> Result<ID2D1SolidColorBrush> {
         unsafe {
-            self.d2d_target
+            self.canvas
+                .target
                 .CreateSolidColorBrush(&color(tint, opacity), None)
         }
-    }
-}
-
-fn first_installed(dwrite: &IDWriteFactory, names: &[PCWSTR]) -> Result<PCWSTR> {
-    let mut fonts = None;
-    unsafe { dwrite.GetSystemFontCollection(&mut fonts, false)? };
-    if let Some(fonts) = fonts {
-        for name in names {
-            let (mut index, mut exists) = (0, BOOL::default());
-            unsafe { fonts.FindFamilyName(*name, &mut index, &mut exists)? };
-            if exists.as_bool() {
-                return Ok(*name);
-            }
-        }
-    }
-    Ok(names[names.len() - 1])
-}
-
-fn pixel_format() -> D2D1_PIXEL_FORMAT {
-    D2D1_PIXEL_FORMAT {
-        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
     }
 }
 

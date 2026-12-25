@@ -637,7 +637,7 @@ impl App {
                 HDC::default(),
                 Some(&at),
                 Some(&SIZE { cx, cy }),
-                self.renderer.dc(),
+                self.renderer.canvas().dc(),
                 Some(&POINT::default()),
                 COLORREF(0),
                 Some(&blend),
