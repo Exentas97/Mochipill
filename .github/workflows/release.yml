@@ -8,7 +8,20 @@ permissions:
   contents: write
 
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -t x86_64-unknown-linux-musl
+      - run: cargo test --locked
+      - run: ./installer/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist
+
   release:
+    needs: linux
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -26,9 +39,14 @@ jobs:
         shell: pwsh
       - run: ./installer/test.ps1
         shell: pwsh
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
       - name: Publish
         run: |
           cd dist
-          sha256sum mochipill-setup.exe mochipill.exe > SHA256SUMS.txt
+          files="mochipill-setup.exe mochipill.exe mochipill-linux-amd64.deb mochipill-linux-x86_64"
+          sha256sum $files > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            mochipill-setup.exe mochipill.exe SHA256SUMS.txt
+            $files SHA256SUMS.txt
