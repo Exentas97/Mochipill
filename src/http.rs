@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 
-use windows::core::{w, Error, Result, HSTRING, PCWSTR};
+pub use windows::core::Result;
+use windows::core::{w, Error, HSTRING, PCWSTR};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,

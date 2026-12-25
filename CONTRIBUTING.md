@@ -4,7 +4,7 @@ Thanks for helping out. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting a bug
 
-Open an issue with the bug report form. Your Windows version, display scaling
+Open an issue with the bug report form. Your version of Windows or Linux, display scaling
 and the player you were using make most bugs much quicker to find.
 
 For anything security related, follow [SECURITY.md](SECURITY.md) instead.
@@ -31,7 +31,7 @@ For anything security related, follow [SECURITY.md](SECURITY.md) instead.
 
 - **Stay light.** Avoid new dependencies and background work. The island should
   use next to no CPU while nothing is happening.
-- **Keep logic testable.** `anim`, `layout` and `model` contain no Windows calls.
+- **Keep logic testable.** `anim`, `layout` and `model` make no system calls.
   Put decisions there, with a test, and keep the other modules thin.
 - **Respect the user.** No telemetry, and no system changes that were not asked
   for. [SECURITY.md](SECURITY.md) lists everything that uses the network. Keep that

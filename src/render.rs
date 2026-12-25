@@ -2780,7 +2780,13 @@ fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
         Fact::Drive(i) => {
             let drive = f.model.stats.sensors.drives[i].unwrap_or_default();
             let free = format!("{} free", amount(drive.free));
-            return (format!("{}:", drive.letter), free, [first, second][i]);
+            let name = match drive.letter {
+                // linux has folders instead of letters
+                '/' => "Disk".to_owned(),
+                '~' => "Home".to_owned(),
+                letter => format!("{letter}:"),
+            };
+            return (name, free, [first, second][i]);
         }
         Fact::Battery => {
             let battery = f.model.battery.unwrap_or_default();

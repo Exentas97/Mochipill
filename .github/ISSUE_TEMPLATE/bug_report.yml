@@ -27,8 +27,8 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version
-      placeholder: Windows 11 25H2
+      label: Windows or Linux version
+      placeholder: Windows 11 25H2, or Ubuntu 26.04 on Wayland
     validations:
       required: true
   - type: input

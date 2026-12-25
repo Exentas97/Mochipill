@@ -1,15 +1,15 @@
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
-use windows::core::PCWSTR;
-use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-
 const RATE: u32 = 44_100;
 const LENGTH: f32 = 1.9;
 // note in hertz, when it starts and how loud it is
 const NOTES: [(f32, f32, f32); 2] = [(1046.5, 0.0, 0.11), (1568.0, 0.17, 0.09)];
 
+#[cfg(windows)]
 pub fn play() {
+    use windows::core::PCWSTR;
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
     // windows reads it while it plays, so it has to stay
     static SOUND: OnceLock<Vec<u8>> = OnceLock::new();
     let sound = SOUND.get_or_init(wave);
@@ -20,6 +20,32 @@ pub fn play() {
             SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
         );
     }
+}
+
+#[cfg(not(windows))]
+pub fn play() {
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+    static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    std::thread::spawn(|| {
+        let file = FILE.get_or_init(|| {
+            let folder = std::env::var_os("XDG_RUNTIME_DIR")?;
+            let file = PathBuf::from(folder).join("mochipill-chime.wav");
+            std::fs::write(&file, wave()).ok()?;
+            Some(file)
+        });
+        let Some(file) = file else { return };
+        for player in ["pw-play", "paplay", "aplay"] {
+            let mut command = Command::new(player);
+            let command = command
+                .arg(file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if command.status().is_ok_and(|status| status.success()) {
+                return;
+            }
+        }
+    });
 }
 
 fn wave() -> Vec<u8> {

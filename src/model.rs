@@ -1305,7 +1305,7 @@ mod tests {
     #[test]
     fn a_finished_download_waits_for_a_click() {
         let mut m = Model::default();
-        m.downloaded(PathBuf::from("C:\\files\\report.pdf"), 0.0);
+        m.downloaded(PathBuf::from("C:/files/report.pdf"), 0.0);
         assert_eq!(m.note().unwrap().text, "Downloaded report.pdf");
         m.expand();
         assert_eq!(m.view(), View::Note);

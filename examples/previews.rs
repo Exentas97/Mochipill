@@ -12,27 +12,16 @@ use island::render::Renderer;
 use island::sensors::Readings;
 use island::weather::{Place, Sky, Weather};
 
-use windows::core::{Result, HSTRING};
-use windows::Win32::Foundation::GENERIC_WRITE;
-use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
-    GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory, WICBitmapEncoderNoCache,
-};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
-};
-
 const DPI: u32 = 192;
 const NOW: f64 = 0.4;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn main() -> Result<()> {
     let folder = std::env::args().nth(1).unwrap_or_else(|| "docs".into());
     let folder = Path::new(&folder);
     std::fs::create_dir_all(folder)?;
-    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
-    let wic: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
-
+    png::start()?;
     let mut model = Model::default();
     model.media = Some(Media {
         title: "Midnight Drive".into(),
@@ -170,40 +159,18 @@ fn main() -> Result<()> {
             renderer.draw(&motion.frame(&model, now, 0.7, "9:41 PM", date, None))?;
         }
         let file = folder.join(format!("{name}.png"));
-        save(&wic, &renderer, layout::top(view) + height, &file)?;
+        save(&renderer, layout::top(view) + height, &file)?;
         println!("{}", file.display());
     }
     Ok(())
 }
 
-fn save(wic: &IWICImagingFactory, renderer: &Renderer, bottom: f32, file: &Path) -> Result<()> {
+fn save(renderer: &Renderer, bottom: f32, file: &Path) -> Result<()> {
     let (width, _) = renderer.size();
     let rows = ((bottom + layout::TOP) * DPI as f32 / 96.0) as u32;
     let stride = width as u32 * 4;
     let pixels = &renderer.pixels()[..(stride * rows) as usize];
-    unsafe {
-        let bitmap = wic.CreateBitmapFromMemory(
-            width as u32,
-            rows,
-            &GUID_WICPixelFormat32bppPBGRA,
-            stride,
-            pixels,
-        )?;
-        let stream = wic.CreateStream()?;
-        stream.InitializeFromFilename(&HSTRING::from(file.as_os_str()), GENERIC_WRITE.0)?;
-        let encoder = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
-        encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
-        let mut frame = None;
-        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
-        let frame = frame.expect("encoder returned no frame");
-        frame.Initialize(None)?;
-        frame.SetSize(width as u32, rows)?;
-        let mut format = GUID_WICPixelFormat32bppBGRA;
-        frame.SetPixelFormat(&mut format)?;
-        frame.WriteSource(&bitmap, std::ptr::null())?;
-        frame.Commit()?;
-        encoder.Commit()
-    }
+    png::write(width as u32, rows, pixels, file)
 }
 
 fn sample_cover() -> Vec<u8> {
@@ -236,4 +203,75 @@ fn sample_cover() -> Vec<u8> {
         }
     }
     bmp
+}
+
+#[cfg(windows)]
+mod png {
+    use std::path::Path;
+
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::GENERIC_WRITE;
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
+        GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory, WICBitmapEncoderNoCache,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+
+    pub fn start() -> super::Result<()> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+        Ok(())
+    }
+
+    pub fn write(width: u32, rows: u32, pixels: &[u8], file: &Path) -> super::Result<()> {
+        let stride = width * 4;
+        let wic: IWICImagingFactory =
+            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+        unsafe {
+            let bitmap = wic.CreateBitmapFromMemory(
+                width,
+                rows,
+                &GUID_WICPixelFormat32bppPBGRA,
+                stride,
+                pixels,
+            )?;
+            let stream = wic.CreateStream()?;
+            stream.InitializeFromFilename(&HSTRING::from(file.as_os_str()), GENERIC_WRITE.0)?;
+            let encoder = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            let mut frame = None;
+            encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+            let frame = frame.expect("encoder returned no frame");
+            frame.Initialize(None)?;
+            frame.SetSize(width, rows)?;
+            let mut format = GUID_WICPixelFormat32bppBGRA;
+            frame.SetPixelFormat(&mut format)?;
+            frame.WriteSource(&bitmap, std::ptr::null())?;
+            frame.Commit()?;
+            encoder.Commit()?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+mod png {
+    use std::path::Path;
+
+    pub fn start() -> super::Result<()> {
+        Ok(())
+    }
+
+    pub fn write(width: u32, rows: u32, pixels: &[u8], file: &Path) -> super::Result<()> {
+        let mut picture = tiny_skia::Pixmap::new(width, rows).ok_or("an empty picture")?;
+        for (to, from) in picture
+            .data_mut()
+            .chunks_exact_mut(4)
+            .zip(pixels.chunks_exact(4))
+        {
+            to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+        }
+        Ok(picture.save_png(file)?)
+    }
 }

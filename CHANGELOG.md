@@ -8,6 +8,7 @@ Notable changes to this project. The format follows
 
 ### Added
 
+- Runs on Linux too, with a package for Ubuntu.
 - Installer with a Start menu shortcut, optional startup with Windows, and an
   uninstaller. It closes a running copy before updating.
 - App icon.

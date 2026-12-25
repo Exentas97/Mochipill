@@ -2,9 +2,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windows::core::Result;
-
-use crate::http::Request;
+use crate::http::{Request, Result};
 
 // open-meteo.com, free and without an account
 const PLACES: &str = "geocoding-api.open-meteo.com";

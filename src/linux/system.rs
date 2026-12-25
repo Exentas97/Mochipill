@@ -1,0 +1,338 @@
+use std::ffi::CString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use crate::calendar::{self, Day};
+use crate::model::{Battery, Drive, Locks};
+use crate::settings::Hours;
+
+const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const POWER: &str = "/sys/class/power_supply";
+const LIGHTS: &str = "/sys/class/leds";
+
+pub fn now() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
+
+fn since_1970() -> f64 {
+    let passed = SystemTime::now().duration_since(UNIX_EPOCH);
+    passed.map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn local_time() -> libc::tm {
+    let seconds = since_1970() as _;
+    unsafe {
+        let mut time = std::mem::zeroed();
+        libc::localtime_r(&seconds, &mut time);
+        time
+    }
+}
+
+pub fn time_text(hours: Hours, seconds: bool) -> String {
+    let time = local_time();
+    time_of((time.tm_hour, time.tm_min, time.tm_sec), hours, seconds)
+}
+
+fn time_of((hour, minute, second): (i32, i32, i32), hours: Hours, seconds: bool) -> String {
+    let more = if seconds {
+        format!(":{second:02}")
+    } else {
+        String::new()
+    };
+    if hours == Hours::TwentyFour {
+        return format!("{hour:02}:{minute:02}{more}");
+    }
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = (hour + 11) % 12 + 1;
+    format!("{hour}:{minute:02}{more} {half}")
+}
+
+pub fn today() -> Day {
+    let time = local_time();
+    Day {
+        year: time.tm_year + 1900,
+        month: time.tm_mon + 1,
+        day: time.tm_mday,
+    }
+}
+
+pub fn hour_and_minute() -> (i32, i32) {
+    let time = local_time();
+    (time.tm_hour, time.tm_min)
+}
+
+pub fn month_title(year: i32, month: i32) -> String {
+    format!("{} {year}", MONTHS[(month - 1) as usize])
+}
+
+// 0 is monday
+pub fn first_weekday() -> i32 {
+    let set = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let place = ["LC_ALL", "LC_TIME", "LANG"].into_iter().find_map(set);
+    first_day_in(&place.unwrap_or_default())
+}
+
+fn first_day_in(locale: &str) -> i32 {
+    const SUNDAY: [&str; 18] = [
+        "US", "CA", "MX", "BR", "CO", "PE", "VE", "JP", "KR", "TW", "HK", "IN", "BD", "PK", "PH",
+        "TH", "IL", "ZA",
+    ];
+    const SATURDAY: [&str; 9] = ["AE", "AF", "BH", "DZ", "EG", "IQ", "JO", "KW", "QA"];
+    let country = locale.split(['.', '@']).next().unwrap_or("");
+    let country = country.split_once('_').map_or("", |(_, country)| country);
+    match country {
+        c if SUNDAY.contains(&c) => 6,
+        c if SATURDAY.contains(&c) => 5,
+        _ => 0,
+    }
+}
+
+pub fn weekday_name(day: i32) -> String {
+    DAYS[day.rem_euclid(7) as usize][..2].to_owned()
+}
+
+// until the clock shows its next second
+pub fn next_second() -> f64 {
+    1.0 - since_1970().fract()
+}
+
+pub fn date_text() -> String {
+    let Day { year, month, day } = today();
+    let name = DAYS[calendar::weekday(year, month, day).rem_euclid(7) as usize];
+    format!("{name}, {day} {}", MONTHS[(month - 1) as usize])
+}
+
+pub fn read(path: impl AsRef<Path>) -> Option<String> {
+    Some(fs::read_to_string(path).ok()?.trim().to_owned())
+}
+
+pub fn number(path: impl AsRef<Path>) -> Option<f64> {
+    read(path)?.parse().ok()
+}
+
+pub fn folders(path: &str) -> Vec<PathBuf> {
+    let found = fs::read_dir(path).into_iter().flatten().flatten();
+    let mut found: Vec<_> = found.map(|entry| entry.path()).collect();
+    found.sort();
+    found
+}
+
+pub fn battery() -> Option<Battery> {
+    let of = |folder: &PathBuf, name: &str| number(folder.join(name));
+    let all = folders(POWER);
+    let kind = |folder: &PathBuf| read(folder.join("type")).unwrap_or_default();
+    // a mouse has a battery as well
+    let ours = |f: &&PathBuf| {
+        kind(f) == "Battery" && read(f.join("scope")).map_or(true, |scope| scope != "Device")
+    };
+    let folder = all.iter().find(ours)?;
+    let status = read(folder.join("status")).unwrap_or_default();
+    let charger = all
+        .iter()
+        .any(|f| kind(f) == "Mains" && of(f, "online") == Some(1.0));
+    let left = of(folder, "energy_now").or(of(folder, "charge_now"));
+    let use_now = of(folder, "power_now").or(of(folder, "current_now"));
+    let plugged_in = charger || matches!(status.as_str(), "Charging" | "Full");
+    let minutes = match (left, use_now) {
+        (Some(left), Some(rate)) if !plugged_in && rate > 0.0 => {
+            Some((left / rate.abs() * 60.0) as u32)
+        }
+        _ => None,
+    };
+    Some(Battery {
+        percent: of(folder, "capacity")?.clamp(0.0, 100.0) as u8,
+        plugged_in,
+        minutes,
+    })
+}
+
+pub fn memory_load() -> f32 {
+    let text = read("/proc/meminfo").unwrap_or_default();
+    memory_in(&text).unwrap_or(0.0)
+}
+
+fn memory_in(text: &str) -> Option<f32> {
+    let line = |name: &str| -> Option<f32> {
+        let line = text.lines().find_map(|l| l.strip_prefix(name))?;
+        line.split_whitespace().next()?.parse().ok()
+    };
+    Some(1.0 - line("MemAvailable:")? / line("MemTotal:")?)
+}
+
+// the system disk, and the home folder if it has its own
+pub fn drives() -> [Option<Drive>; 2] {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let system = space("/");
+    let own = space(&home).filter(|(id, ..)| system.map_or(true, |(first, ..)| first != *id));
+    let drive = |letter| move |(_, used, free)| Drive { letter, used, free };
+    [system.map(drive('/')), own.map(drive('~'))]
+}
+
+fn space(path: &str) -> Option<(u64, f32, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let id = fs::metadata(path).ok()?.dev();
+    let path = CString::new(path).ok()?;
+    let disk = unsafe {
+        let mut disk: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut disk) != 0 {
+            return None;
+        }
+        disk
+    };
+    let block = disk.f_frsize as u64;
+    let (total, free) = (disk.f_blocks as u64, disk.f_bavail as u64);
+    let used = 1.0 - free as f32 / total.max(1) as f32;
+    Some((id, used, free * block))
+}
+
+// the folder of the session is made when someone signs in
+pub fn seconds_since_sign_in() -> Option<f64> {
+    let folder = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let made = fs::metadata(folder).ok()?.created().ok()?;
+    let passed = SystemTime::now().duration_since(made).ok()?;
+    Some(passed.as_secs_f64())
+}
+
+pub fn uptime_minutes() -> u64 {
+    let text = read("/proc/uptime").unwrap_or_default();
+    let seconds = text.split(' ').next().and_then(|s| s.parse::<f64>().ok());
+    (seconds.unwrap_or(0.0) / 60.0) as u64
+}
+
+// the lights on the keyboard, which also work on wayland
+pub fn locks() -> Locks {
+    static FOUND: OnceLock<[Vec<PathBuf>; 2]> = OnceLock::new();
+    let [caps, num] = FOUND.get_or_init(|| {
+        ["::capslock", "::numlock"].map(|end| {
+            let all = folders(LIGHTS).into_iter();
+            all.filter(|f| f.to_string_lossy().ends_with(end))
+                .map(|f| f.join("brightness"))
+                .collect()
+        })
+    });
+    let on = |lights: &[PathBuf]| lights.iter().any(|l| number(l).is_some_and(|v| v > 0.0));
+    Locks {
+        caps: on(caps),
+        num: on(num),
+    }
+}
+
+// bytes in and out since the start, only counting real adapters
+pub fn traffic() -> Option<[u64; 2]> {
+    let mut sum = [0; 2];
+    for folder in folders("/sys/class/net") {
+        if folder.join("device").exists() {
+            for (sum, name) in sum.iter_mut().zip(["rx_bytes", "tx_bytes"]) {
+                let bytes = read(folder.join("statistics").join(name));
+                *sum += bytes.and_then(|b| b.parse::<u64>().ok()).unwrap_or(0);
+            }
+        }
+    }
+    Some(sum)
+}
+
+#[derive(Default)]
+pub struct CpuMeter {
+    idle: u64,
+    total: u64,
+}
+
+impl CpuMeter {
+    pub fn sample(&mut self) -> Option<f32> {
+        let text = read("/proc/stat")?;
+        let line = text.lines().next()?.strip_prefix("cpu")?;
+        let ticks: Vec<u64> = line
+            .split_whitespace()
+            .take(8)
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        let idle = ticks.get(3)? + ticks.get(4)?;
+        Some(self.update(idle, ticks.iter().sum()))
+    }
+
+    fn update(&mut self, idle: u64, total: u64) -> f32 {
+        let idle_delta = idle.saturating_sub(self.idle) as f32;
+        let total_delta = total.saturating_sub(self.total) as f32;
+        (self.idle, self.total) = (idle, total);
+        if total_delta > 0.0 {
+            (1.0 - idle_delta / total_delta).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_is_the_busy_share_of_elapsed_time() {
+        let mut m = CpuMeter::default();
+        m.update(1000, 2000);
+        assert_eq!(m.update(1075, 2100), 0.25);
+        assert_eq!(m.update(1075, 2100), 0.0, "no time passed");
+    }
+
+    #[test]
+    fn twelve_hours_start_with_twelve() {
+        let twelve = |h, m| time_of((h, m, 7), Hours::Twelve, false);
+        assert_eq!(twelve(0, 5), "12:05 AM");
+        assert_eq!(twelve(12, 0), "12:00 PM");
+        assert_eq!(twelve(23, 59), "11:59 PM");
+        assert_eq!(time_of((9, 5, 7), Hours::TwentyFour, true), "09:05:07");
+    }
+
+    #[test]
+    fn weeks_start_where_people_expect_it() {
+        assert_eq!(first_day_in("en_US.UTF-8"), 6);
+        assert_eq!(first_day_in("ar_EG"), 5);
+        assert_eq!(first_day_in("de_DE.UTF-8@euro"), 0);
+        assert_eq!(first_day_in("C.UTF-8"), 0);
+    }
+
+    #[test]
+    fn memory_counts_what_is_still_available() {
+        let text = "MemTotal:  1000 kB\nMemFree:  100 kB\nMemAvailable:  250 kB";
+        assert_eq!(memory_in(text), Some(0.75));
+        assert_eq!(memory_in("nothing"), None);
+    }
+
+    #[test]
+    fn this_computer_returns_sane_values() {
+        let memory = memory_load();
+        assert!(memory > 0.0 && memory <= 1.0);
+        assert!(CpuMeter::default().sample().is_some());
+        assert!(drives()[0].is_some_and(|d| d.free > 0 && d.used <= 1.0));
+        assert!(today().year > 2025 && !date_text().is_empty());
+        assert!((0.0..=1.0).contains(&next_second()));
+        assert!(traffic().is_some());
+        locks();
+        battery();
+    }
+}

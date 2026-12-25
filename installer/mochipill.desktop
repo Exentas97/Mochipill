@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mochipill
+Comment=A soft, bouncy island for your desktop
+Exec=mochipill
+Icon=mochipill
+Terminal=false
+Categories=Utility;
+X-GNOME-Autostart-enabled=true

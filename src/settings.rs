@@ -139,9 +139,17 @@ impl Settings {
     }
 }
 
+#[cfg(windows)]
 fn file() -> Option<PathBuf> {
     let folder = std::env::var_os("APPDATA")?;
     Some(PathBuf::from(folder).join("Mochipill").join("settings.txt"))
+}
+
+#[cfg(not(windows))]
+fn file() -> Option<PathBuf> {
+    let home = || Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"));
+    let folder = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    Some(folder.or_else(home)?.join("mochipill").join("settings.txt"))
 }
 
 #[cfg(test)]

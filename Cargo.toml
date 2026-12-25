@@ -3,12 +3,12 @@ name = "mochipill"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
-description = "A soft, bouncy Dynamic Island-style widget for Windows, written in pure Rust"
+description = "A soft, bouncy Dynamic Island-style widget for Windows and Linux, written in pure Rust"
 authors = ["Redwan Rahat (Exentas)"]
 license = "MIT"
 repository = "https://github.com/Exentas97/Mochipill"
 readme = "README.md"
-keywords = ["windows", "dynamic-island", "widget", "media", "desktop"]
+keywords = ["windows", "linux", "dynamic-island", "widget", "desktop"]
 categories = ["gui"]
 
 [lib]
@@ -18,7 +18,7 @@ name = "island"
 winresource = { version = "0.1", default-features = false }
 
 # 0.59+ does not build on the GNU toolchain without dlltool
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 features = [
     "ApplicationModel",
@@ -71,9 +71,21 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[target.'cfg(not(windows))'.dependencies]
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+libc = "0.2"
+tiny-skia = "0.12"
+x11rb = { version = "0.14", features = ["randr", "resource_manager", "shape", "xfixes"] }
+zbus = "5"
+
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# it paints every pixel on linux
+[profile.release.package.tiny-skia]
+opt-level = 3

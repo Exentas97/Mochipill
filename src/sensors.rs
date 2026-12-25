@@ -2,15 +2,11 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
-use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-
 use crate::gpu::{self, Card, Gpu, Zones};
 use crate::model::Drive;
 use crate::system::{self, now};
 
 const EVERY: Duration = Duration::from_secs(1);
-const HARDWARE: u8 = 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Readings {
@@ -86,7 +82,7 @@ struct Network {
 
 impl Network {
     fn speed(&mut self) -> [f32; 2] {
-        match traffic() {
+        match system::traffic() {
             Some(bytes) => self.update(bytes, now()),
             None => [0.0; 2],
         }
@@ -101,26 +97,6 @@ impl Network {
             return [0.0; 2];
         }
         std::array::from_fn(|i| (bytes[i].saturating_sub(old[i]) as f64 / passed) as f32)
-    }
-}
-
-fn traffic() -> Option<[u64; 2]> {
-    unsafe {
-        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-        GetIfTable2(&mut table).ok().ok()?;
-        let count = (*table).NumEntries as usize;
-        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), count);
-        let mut sum = [0; 2];
-        for row in rows {
-            // virtual adapters repeat what the real one sends
-            let real = row.InterfaceAndOperStatusFlags._bitfield & HARDWARE != 0;
-            if real && row.OperStatus == IfOperStatusUp {
-                sum[0] += row.InOctets;
-                sum[1] += row.OutOctets;
-            }
-        }
-        FreeMibTable(table.cast());
-        Some(sum)
     }
 }
 
@@ -139,6 +115,6 @@ mod tests {
 
     #[test]
     fn reads_this_computer() {
-        assert!(traffic().is_some());
+        assert!(system::traffic().is_some());
     }
 }

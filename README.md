@@ -3,9 +3,9 @@
 [![CI](https://github.com/Exentas97/Mochipill/actions/workflows/ci.yml/badge.svg)](https://github.com/Exentas97/Mochipill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A soft, bouncy island for your Windows desktop. Mochipill is a lightweight,
-Dynamic Island-style widget written in pure Rust. No Electron, no web view: one
-small `.exe` that draws itself with native Windows APIs.
+A soft, bouncy island for your Windows or Linux desktop. Mochipill is a
+lightweight, Dynamic Island-style widget written in pure Rust. No Electron, no
+web view: one small program that draws itself.
 
 <p align="center"><img src="docs/player.png" width="410" alt="Expanded media player with cover art, progress bar and controls"></p>
 
@@ -40,8 +40,21 @@ Get Mochipill from the
   Start menu shortcut and an uninstaller. No administrator rights needed.
 - **`mochipill.exe`** is the portable version. Just run it.
 
-The files are not code-signed, so Windows SmartScreen may show a warning the
+The Windows files are not code-signed, so Windows SmartScreen may show a warning the
 first time.
+
+### Ubuntu
+
+From v0.2.0 there is a package for Ubuntu 22.04 and newer, on 64-bit Intel and AMD:
+
+```sh
+sudo apt install ./mochipill-linux-amd64.deb
+mochipill &
+```
+
+It starts by itself the next time you sign in. On other distributions, make
+`mochipill-linux-x86_64` executable and run it. It needs nothing else, but uses
+`pactl` for the volume and `zenity` to ask for your city.
 
 ## Usage
 
@@ -76,17 +89,23 @@ cargo +stable-x86_64-pc-windows-gnu build --release
 To build the installer as well, install [Inno Setup 6](https://jrsoftware.org/isinfo.php)
 and run `.\installer\build.ps1`. The result is placed in `dist`.
 
+On Linux, `cargo build --release` is enough. `./installer/build.sh` makes the
+package, after `rustup target add x86_64-unknown-linux-musl`.
+
 ## Project layout
 
 | File | Purpose |
 |---|---|
-| `src/main.rs` | Window, input and main loop |
+| `src/app.rs` | Brings everything together |
+| `src/window.rs` | Window, input and main loop |
 | `src/model.rs` | What to show, and when |
 | `src/layout.rs` | Sizes and click areas |
 | `src/anim.rs` | Springs and easing |
 | `src/motion.rs` | How one view turns into the next |
 | `src/water.rs` | Water simulation for the app splash |
-| `src/render.rs` | Direct2D drawing |
+| `src/render.rs` | What everything looks like |
+| `src/draw.rs` | Shapes and text with Direct2D |
+| `src/linux/` | The same modules for Linux, with X11, D-Bus and its own drawing |
 | `src/media.rs` | Now playing and playback control |
 | `src/audio.rs` | Volume and sound level |
 | `src/apps.rs` | Notices when Spotify, YouTube and others open |
@@ -106,6 +125,11 @@ Run the tests with `cargo test`. After a visual change, update the pictures with
 - The portable version cannot replace itself. Its update pill opens the download
   page instead.
 - Shows on the primary monitor only.
+- On Linux, calls cannot be answered, the sound bars do not follow the real sound,
+  and new versions have to be installed by hand.
+- On Wayland it runs through XWayland. It cannot see windows of apps that use Wayland
+  directly, so it stays on top of their full-screen windows, and only notices YouTube
+  or Netflix in a browser that tells which site is playing.
 - The normal Windows volume popup still appears as well.
 - Notifications and calls also keep showing the usual Windows pop-up. Only calls that
   ring in such a pop-up can be answered, and a running call has to be ended in its app.

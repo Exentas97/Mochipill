@@ -10,6 +10,8 @@ use windows::Win32::Globalization::{
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::RemoteDesktop::{
@@ -272,6 +274,28 @@ fn covers(window: RECT, monitor: RECT) -> bool {
         && window.top <= monitor.top
         && window.right >= monitor.right
         && window.bottom >= monitor.bottom
+}
+
+// bytes in and out since the start
+pub fn traffic() -> Option<[u64; 2]> {
+    const HARDWARE: u8 = 1;
+    unsafe {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        GetIfTable2(&mut table).ok().ok()?;
+        let count = (*table).NumEntries as usize;
+        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), count);
+        let mut sum = [0; 2];
+        for row in rows {
+            // virtual adapters repeat what the real one sends
+            let real = row.InterfaceAndOperStatusFlags._bitfield & HARDWARE != 0;
+            if real && row.OperStatus == IfOperStatusUp {
+                sum[0] += row.InOctets;
+                sum[1] += row.OutOctets;
+            }
+        }
+        FreeMibTable(table.cast());
+        Some(sum)
+    }
 }
 
 #[cfg(test)]
