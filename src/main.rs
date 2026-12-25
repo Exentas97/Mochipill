@@ -15,7 +15,7 @@ use island::calls::Calls;
 use island::chime;
 use island::clipboard;
 use island::downloads;
-use island::inbox::Inbox;
+use island::inbox::{Inbox, PRIVACY};
 use island::layout::{self, Control, CANVAS_W};
 use island::media::{Command, MediaWatcher};
 use island::model::{Model, Stats, Update, View};
@@ -260,8 +260,14 @@ impl App {
                 self.model.set_weather(self.forecast.now());
                 self.model.set_call(self.calls.ringing());
                 if let Some(message) = self.inbox.newest() {
-                    if self.model.settings.notifications {
+                    let blocked = message.app == PRIVACY;
+                    let old = blocked && self.model.settings.told_blocked;
+                    if self.model.settings.notifications && !old {
                         self.model.received(message, now);
+                    }
+                    if blocked && !old {
+                        self.model.settings.told_blocked = true;
+                        self.model.settings.save();
                     }
                 }
                 if let Some(file) = self.downloads.try_iter().last() {

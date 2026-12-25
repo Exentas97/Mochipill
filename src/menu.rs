@@ -1,4 +1,4 @@
-use island::settings::{Choice, Settings};
+use island::settings::Settings;
 
 use windows::core::{Result, HSTRING};
 use windows::Win32::Foundation::{HWND, POINT};
@@ -30,42 +30,6 @@ impl Menu {
         if update {
             menu.item(main, "Update later", false, Action::UpdateLater)?;
         }
-        let clock = menu.group("Clock")?;
-        menu.choices(clock, settings, |s| &mut s.hours)?;
-        menu.line(clock)?;
-        menu.switch(clock, "Seconds", settings, |s| &mut s.seconds)?;
-        menu.switch(clock, "Chime every hour", settings, |s| &mut s.chime)?;
-        menu.line(clock)?;
-        menu.choices(clock, settings, |s| &mut s.clock_style)?;
-        let look = menu.group("Look")?;
-        menu.choices(look, settings, |s| &mut s.theme)?;
-        menu.line(look)?;
-        menu.switch(look, "Moving colours on the edge", settings, |s| {
-            &mut s.moving_edge
-        })?;
-        menu.switch(look, "Christmas, New Year and Eid", settings, |s| {
-            &mut s.seasons
-        })?;
-        let notices = menu.group("Notices")?;
-        menu.switch(notices, "Notifications from other apps", settings, |s| {
-            &mut s.notifications
-        })?;
-        menu.switch(notices, "Answer calls from here", settings, |s| {
-            &mut s.calls
-        })?;
-        menu.line(notices)?;
-        menu.switch(notices, "Greeting when the PC starts", settings, |s| {
-            &mut s.greeting
-        })?;
-        menu.switch(notices, "Caps Lock and Num Lock", settings, |s| {
-            &mut s.tell_locks
-        })?;
-        menu.switch(notices, "High CPU or RAM use", settings, |s| {
-            &mut s.tell_busy
-        })?;
-        menu.switch(notices, "Finished downloads", settings, |s| {
-            &mut s.tell_downloads
-        })?;
         let weather = menu.group("Weather")?;
         let label = match &settings.place {
             Some(place) => format!("Change city ({})...", place.name),
@@ -82,14 +46,6 @@ impl Menu {
             without.place = None;
             menu.item(weather, "Turn off", false, Action::Change(without))?;
         }
-        menu.switch(main, "Quote of the day", settings, |s| &mut s.quote)?;
-        menu.switch(main, "CPU, GPU and heat in games", settings, |s| {
-            &mut s.game_bar
-        })?;
-        menu.switch(main, "Clipboard history", settings, |s| &mut s.clipboard)?;
-        menu.switch(main, "Pause music when the PC locks", settings, |s| {
-            &mut s.pause_when_locked
-        })?;
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)
@@ -115,21 +71,6 @@ impl Menu {
             AppendMenuW(self.main, MF_POPUP, group.0 as usize, &HSTRING::from(label))?;
             Ok(group)
         }
-    }
-
-    fn choices<T: Choice>(
-        &mut self,
-        to: HMENU,
-        settings: &Settings,
-        part: impl Fn(&mut Settings) -> &mut T,
-    ) -> Result<()> {
-        let now = *part(&mut settings.clone());
-        for (value, _, label) in T::ALL {
-            let mut changed = settings.clone();
-            *part(&mut changed) = *value;
-            self.item(to, label, *value == now, Action::Change(changed))?;
-        }
-        Ok(())
     }
 
     fn switch(

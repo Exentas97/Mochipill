@@ -16,6 +16,9 @@ use crate::model::Message;
 // windows only tells packaged apps by itself, so this has to ask
 const EVERY: Duration = Duration::from_millis(1200);
 
+// where windows lets people allow it
+pub const PRIVACY: &str = "ms-settings:privacy-notifications";
+
 // the notifications other apps send, read only while it is turned on
 pub struct Inbox {
     messages: Receiver<Message>,
@@ -86,7 +89,7 @@ fn is_allowed() -> Result<bool> {
 // leads to the switch, turning it on is up to them
 fn blocked() -> Message {
     Message {
-        app: "ms-settings:privacy-notifications".to_owned(),
+        app: PRIVACY.to_owned(),
         title: "Windows blocks notifications".to_owned(),
         text: "Click to allow them in Settings".to_owned(),
         logo: None,

@@ -92,7 +92,7 @@ function Stop-Island {
 }
 
 try {
-    Start-Island 'calls = yes'
+    Start-Island 'told about notifications = yes'
     Send-Toast '<toast scenario="incomingCall"><visual><binding template="ToastGeneric"><text>Sam</text><text>Incoming call</text></binding></visual><actions><action content="Answer" arguments="answer"/><action content="Decline" arguments="decline"/></actions><audio silent="true"/></toast>'
     Confirm-That 'a call shows up' (Wait-Wide $true)
     Start-Sleep 8
@@ -106,7 +106,7 @@ try {
     Confirm-That 'declining it here ends it in windows' (Wait-Wide $false)
     Stop-Island
 
-    Start-Island 'windows notifications = yes'
+    Start-Island 'told about notifications = no'
     if ((Get-Access) -eq 'Allowed') {
         Send-Toast '<toast><visual><binding template="ToastGeneric"><text>Sam</text><text>See you at 8</text></binding></visual></toast>'
         Confirm-That 'it shows a notification from another app' (Wait-Wide $true)

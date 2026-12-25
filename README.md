@@ -46,9 +46,10 @@ first time.
 - **Click** the buttons to control playback, or the progress bar to seek.
 - **Click the cover** in the player to open the app the music comes from.
 - **Scroll** to change the volume, or drag the bar when it shows.
-- **Right-click** for all settings, and to quit or put off an update. There you
-  choose your city for the weather, a glass look, moving colours on the edge, an
-  hourly chime, a small bar with CPU, GPU and heat in games, and which notices show.
+- **Right-click** to choose your city for the weather, to quit, or to put off an
+  update. Everything else is on from the start, there is nothing to set up.
+- **Notifications** from other apps are only read on your computer. Windows Settings,
+  under Privacy, can stop apps from reading them.
 
 ## Build
 
@@ -89,7 +90,7 @@ and run `.\installer\build.ps1`. The result is placed in `dist`.
 | `src/sensors.rs`, `src/gpu.rs` | Disks, internet speed, GPU and temperatures |
 | `src/inbox.rs`, `src/calls.rs` | Notifications and calls from other apps |
 | `src/weather.rs` | Weather from Open-Meteo |
-| `src/settings.rs`, `src/menu.rs` | Settings and the right-click menu |
+| `src/settings.rs`, `src/menu.rs` | Fixed choices, the city and the right-click menu |
 | `src/update.rs` | Finds and installs new versions |
 | `src/system.rs` | Clock, battery, CPU, RAM |
 | `installer/` | Installer script, its build and its test |
@@ -107,7 +108,6 @@ Run the tests with `cargo test`. After a visual change, update the pictures with
   ring in such a pop-up can be answered, and a running call has to be ended in its app.
 - The bar in games has no frame rate, because Windows only gives that to
   administrators. It cannot show over exclusive full screen.
-- Glass is clear, not frosted.
 - YouTube is recognised by the title of the browser window, so only when its tab
   is the one in front.
 

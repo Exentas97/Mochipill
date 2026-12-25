@@ -33,8 +33,11 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./installer/build.ps1
       - run: ./installer/test.ps1
+      # notifications are blocked here, and saying so would be in the way
+      - run: Set-Content (New-Item -Force "$env:APPDATA/Mochipill/settings.txt") "told about notifications = yes"
       - run: ./tests/menu.ps1 -Exe dist/mochipill.exe
       - run: ./tests/splash.ps1 -Exe dist/mochipill.exe
+      - run: Remove-Item "$env:APPDATA/Mochipill/settings.txt"
       - run: ./tests/notifications.ps1 -Exe dist/mochipill.exe
       - uses: actions/upload-artifact@v4
         with:

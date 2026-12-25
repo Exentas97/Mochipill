@@ -21,8 +21,7 @@ Notable changes to this project. The format follows
   how long the computer has been running.
 - A notice when the battery is fully charged.
 - Notices when Caps Lock or Num Lock changes, and when the CPU or RAM stays nearly
-  full, and when a download finishes. Click that one to see the file. Each can be
-  turned off in the right-click menu.
+  full, and when a download finishes. Click that one to see the file.
 - Weather on the home page, once you choose a city in the right-click menu. It comes
   from [Open-Meteo](https://open-meteo.com/), which only gets the place of that
   city. Rain, snow and stars move behind the page when it is like that outside.
@@ -32,21 +31,15 @@ Notable changes to this project. The format follows
   password managers mark as private is left out.
 - Lock, sleep and restart buttons. Restart asks first.
 - A frosted fir branch with warm lights for Christmas, a golden firework for New Year
-  and a thin new moon for Eid. They can be turned off in the right-click menu.
-- Colours that slowly go around the edge, for those who want them. Off by default,
-  because it keeps the island drawing.
+  and a thin new moon for Eid.
 - Music pauses when the computer is locked.
-- A soft chime every hour, for those who turn it on.
+- A soft chime every hour.
 - A short greeting after you sign in to Windows.
 - A quote for every day on the home page.
-- CPU, GPU and heat in a small bar during full screen games, for those who turn it
-  on. Clicks go through it.
-- Notifications from other apps, for those who turn them on. A click opens the app.
+- CPU, GPU and heat in a small bar during full screen games. Clicks go through it.
+- Notifications from other apps, as long as Windows allows it. A click opens the app.
 - Calls that ring in a Windows notification can be answered or declined from the
-  island, for those who turn it on.
-- A glass look: see-through, with light along the edges.
-- Clock settings in the right-click menu: 12 or 24 hours, seconds, and five clock
-  styles.
+  island.
 - Click the cover in the player to open the app that is playing.
 - When the song changes, the pill grows for a moment to show the new title, artist
   and cover.
@@ -55,6 +48,7 @@ Notable changes to this project. The format follows
 
 ### Changed
 
+- The clock always shows 12 hours.
 - New look: pure black, with a soft glow in the colour of the album cover, larger
   artwork and controls, and calmer motion.
 - The player and dashboard open and close as one movement: the clock or song title
