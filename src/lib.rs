@@ -13,6 +13,7 @@ pub mod gpu;
 pub mod http;
 pub mod inbox;
 pub mod layout;
+pub mod light;
 pub mod media;
 pub mod model;
 pub mod moon;

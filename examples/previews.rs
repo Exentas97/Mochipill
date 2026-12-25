@@ -51,6 +51,7 @@ fn main() -> Result<()> {
         level: 0.64,
         muted: false,
     });
+    model.daylight = 21.7;
     model.today = Day {
         year: 2026,
         month: 11,

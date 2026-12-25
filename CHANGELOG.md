@@ -49,8 +49,10 @@ Notable changes to this project. The format follows
 ### Changed
 
 - The clock always shows 12 hours.
-- New look: pure black, with a soft glow in the colour of the album cover, larger
-  artwork and controls, and calmer motion.
+- New look: dark polished glass with gold details. The light inside it follows the time
+  of day, and takes the colour of the album cover while music plays.
+- Larger artwork and controls, and calmer motion.
+- CPU and RAM are rings on the home page, which turn orange when nearly full.
 - The player and dashboard open and close as one movement: the clock or song title
   grows into place, the cover comes out of the pill, and the rest follows in turn.
 - While a song is paused, the player shows the time where the sound bars were. The

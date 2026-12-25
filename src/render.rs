@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
@@ -10,15 +11,16 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1LinearGradientBrush,
-    ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
-    D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
-    D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
-    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
-    D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
-    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_LINE_JOIN_ROUND,
-    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1CreateFactory, ID2D1Bitmap, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
+    ID2D1GradientStopCollection, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1SolidColorBrush,
+    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
+    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+    D2D1_BITMAP_PROPERTIES, D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_ROUND,
+    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_WRAP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
+    D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_LINE_JOIN_ROUND, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
@@ -49,6 +51,7 @@ use crate::corner;
 use crate::fir;
 use crate::firework;
 use crate::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
+use crate::light;
 use crate::model::{
     accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
     Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
@@ -57,7 +60,7 @@ use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::moon;
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::quotes;
-use crate::scene::Scene;
+use crate::scene::{random, Scene};
 use crate::season::Season;
 use crate::settings::ClockStyle;
 use crate::system;
@@ -76,8 +79,11 @@ const MOON: Color = [0.80, 0.85, 1.0, 1.0];
 const RAIN: Color = [0.52, 0.76, 1.0, 1.0];
 const GREY: Color = [1.0, 1.0, 1.0, 0.60];
 const TRACK: Color = [1.0, 1.0, 1.0, 0.18];
-const EDGE: Color = [1.0, 1.0, 1.0, 0.12];
 const GREEN: Color = [0.24, 0.86, 0.52, 1.0];
+const CHAMPAGNE: Color = [1.0, 0.89, 0.68, 1.0];
+const GOLD: Color = [0.80, 0.57, 0.30, 1.0];
+const EMBER: Color = [1.0, 0.42, 0.22, 1.0];
+const INK: Color = [0.10, 0.07, 0.04, 1.0];
 const RED: Color = [1.0, 0.30, 0.27, 1.0];
 
 // share of the opening each part takes: start, end
@@ -245,6 +251,11 @@ pub struct Renderer {
     title_overflow: Cell<f32>,
     // instead of the usual font, while drawing the clock
     face: Cell<Option<Face>>,
+    // how much the text shines like metal
+    metal: Cell<f32>,
+    grain: Option<ID2D1Bitmap>,
+    // making one is slow, painting with it is not
+    gradients: RefCell<HashMap<Vec<u32>, ID2D1GradientStopCollection>>,
     scale: f32,
 }
 
@@ -365,6 +376,9 @@ impl Renderer {
                 title_scroll: Cell::new(0.0),
                 title_overflow: Cell::new(0.0),
                 face: Cell::new(None),
+                metal: Cell::new(0.0),
+                grain: None,
+                gradients: RefCell::default(),
                 scale: dpi as f32 / 96.0,
             })
         }
@@ -397,6 +411,9 @@ impl Renderer {
         self.update_wording(frame);
         self.update_splash(frame)?;
         self.update_corner(frame)?;
+        if self.grain.is_none() {
+            self.grain = Some(self.bitmap(GRAIN, GRAIN, &grain())?);
+        }
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -417,7 +434,7 @@ impl Renderer {
         let pill = layout::pill(f.top, f.width, f.height);
         let radius = layout::corner_radius(pill.h);
         self.halo(f, pill, radius)?;
-        self.fill(pill, radius, BLACK, 1.0 - 0.36 * f.glass)?;
+        self.surface(f, pill, radius)?;
         self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
         self.corner(f, pill, radius)?;
@@ -451,43 +468,188 @@ impl Renderer {
         self.moving_edge(f, pill, radius)
     }
 
-    // light falling on the glass from above
-    fn sheen(&self, pill: Rect, radius: f32, glass: f32) -> Result<()> {
-        if glass <= 0.0 {
-            return Ok(());
+    // dark polished glass, lit from inside by the time of day
+    fn surface(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        let o = 1.0 - 0.36 * f.glass;
+        let shades = [
+            (0.0, [0.082, 0.082, 0.108, 1.0]),
+            (0.4, [0.040, 0.040, 0.056, 1.0]),
+            (1.0, [0.016, 0.016, 0.024, 1.0]),
+        ];
+        let down = (point(0.0, pill.y), point(0.0, pill.y + pill.h));
+        self.fill_with(pill, radius, &self.fade_between(&shades, down, o)?);
+
+        // the colours of the album take over
+        let o = o * (1.0 - 0.85 * f.art_opacity);
+        let (above, below) = light::at(f.model.daylight);
+        let wide = pill.w.max(150.0);
+        let tall = pill.h.max(56.0);
+        for ([r, g, b], (x, y), (rx, ry), strength) in [
+            (above, (0.10, -0.12), (0.85 * wide, 1.05 * tall), 0.42),
+            (below, (0.98, 1.10), (0.70 * wide, 0.85 * tall), 0.30),
+        ] {
+            let at = point(pill.x + pill.w * x, pill.y + pill.h * y);
+            let shades = [
+                (0.0, [r, g, b, strength]),
+                (0.35, [r, g, b, strength * 0.52]),
+                (0.7, [r, g, b, strength * 0.12]),
+                (1.0, [r, g, b, 0.0]),
+            ];
+            self.fill_with(pill, radius, &self.fade_around(&shades, at, (rx, ry), o)?);
         }
-        let stop = |position, alpha| D2D1_GRADIENT_STOP {
-            position,
-            color: color([1.0, 1.0, 1.0, alpha], glass),
+        let Some(grain) = &self.grain else {
+            return Ok(());
         };
         unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
-                &[stop(0.0, 0.17), stop(0.45, 0.04), stop(1.0, 0.09)],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
+            let brush = self.d2d_target.CreateBitmapBrush(
+                grain,
+                Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
+                    extendModeX: D2D1_EXTEND_MODE_WRAP,
+                    extendModeY: D2D1_EXTEND_MODE_WRAP,
+                    interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                }),
+                Some(&D2D1_BRUSH_PROPERTIES {
+                    opacity: o,
+                    transform: Matrix3x2 {
+                        M11: 1.0 / self.scale,
+                        M22: 1.0 / self.scale,
+                        ..Default::default()
+                    },
+                }),
             )?;
-            let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: point(0.0, pill.y),
-                endPoint: point(0.0, pill.y + pill.h),
-            };
-            let brush = self
-                .d2d_target
-                .CreateLinearGradientBrush(&ends, None, &stops)?;
             self.d2d_target
                 .FillRoundedRectangle(&rounded(pill, radius), &brush);
         }
         Ok(())
     }
 
+    fn fill_with(&self, r: Rect, radius: f32, brush: &ID2D1Brush) {
+        unsafe {
+            self.d2d_target
+                .FillRoundedRectangle(&rounded(r, radius), brush)
+        };
+    }
+
+    fn stops(&self, shades: &[(f32, Color)]) -> Result<ID2D1GradientStopCollection> {
+        let key = shades
+            .iter()
+            .flat_map(|(position, [r, g, b, a])| [position, r, g, b, a].map(|v| v.to_bits()))
+            .collect();
+        let mut kept = self.gradients.borrow_mut();
+        if let Some(stops) = kept.get(&key) {
+            return Ok(stops.clone());
+        }
+        if kept.len() >= 96 {
+            kept.clear();
+        }
+        let list: Vec<_> = shades
+            .iter()
+            .map(|(position, tint)| D2D1_GRADIENT_STOP {
+                position: *position,
+                color: color(*tint, 1.0),
+            })
+            .collect();
+        let stops = unsafe {
+            self.d2d_target.CreateGradientStopCollection(
+                &list,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?
+        };
+        kept.insert(key, stops.clone());
+        Ok(stops)
+    }
+
+    fn fade_between(
+        &self,
+        shades: &[(f32, Color)],
+        (from, to): (D2D_POINT_2F, D2D_POINT_2F),
+        opacity: f32,
+    ) -> Result<ID2D1Brush> {
+        let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: from,
+            endPoint: to,
+        };
+        let stops = self.stops(shades)?;
+        let brush = unsafe {
+            self.d2d_target
+                .CreateLinearGradientBrush(&ends, Some(&see_through(opacity)), &stops)?
+        };
+        Ok(brush.into())
+    }
+
+    fn fade_around(
+        &self,
+        shades: &[(f32, Color)],
+        middle: D2D_POINT_2F,
+        (wide, tall): (f32, f32),
+        opacity: f32,
+    ) -> Result<ID2D1Brush> {
+        let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+            center: middle,
+            gradientOriginOffset: point(0.0, 0.0),
+            radiusX: wide,
+            radiusY: tall,
+        };
+        let stops = self.stops(shades)?;
+        let brush = unsafe {
+            self.d2d_target.CreateRadialGradientBrush(
+                &round,
+                Some(&see_through(opacity)),
+                &stops,
+            )?
+        };
+        Ok(brush.into())
+    }
+
+    // a piece of glass on the glass, with its own bright upper edge
+    fn pane(&self, r: Rect, radius: f32, light: f32, tint: Color, opacity: f32) -> Result<()> {
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        let [red, green, blue, _] = tint;
+        let shade = |alpha: f32| [red, green, blue, alpha];
+        let down = (point(0.0, r.y), point(0.0, r.y + r.h));
+        let body = [(0.0, shade(light)), (1.0, shade(light * 0.40))];
+        self.fill_with(r, radius, &self.fade_between(&body, down, opacity)?);
+        let rim = [(0.0, shade(light * 1.7)), (0.6, shade(light * 0.35))];
+        let rim = self.fade_between(&rim, down, opacity)?;
+        let edge = Rect::new(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0);
+        unsafe {
+            self.d2d_target
+                .DrawRoundedRectangle(&rounded(edge, radius - 0.5), &rim, 1.0, None);
+        }
+        Ok(())
+    }
+
+    // light falling on the glass from above
+    fn sheen(&self, pill: Rect, radius: f32, glass: f32) -> Result<()> {
+        if glass <= 0.0 {
+            return Ok(());
+        }
+        let shades = [(0.0, 0.17), (0.45, 0.04), (1.0, 0.09)];
+        let shades = shades.map(|(at, alpha)| (at, [1.0, 1.0, 1.0, alpha]));
+        let down = (point(0.0, pill.y), point(0.0, pill.y + pill.h));
+        self.fill_with(pill, radius, &self.fade_between(&shades, down, glass)?);
+        Ok(())
+    }
+
+    // a cut edge: bright where the light from above meets it
     fn hairline(&self, pill: Rect, radius: f32, glass: f32) -> Result<()> {
         let edge = Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0);
+        let white = |alpha: f32| [1.0, 1.0, 1.0, alpha + 0.16 * glass];
+        let down = (point(0.0, pill.y), point(0.0, pill.y + pill.h));
+        let rim = [(0.0, white(0.26)), (0.35, white(0.10)), (1.0, white(0.17))];
+        let rim = self.fade_between(&rim, down, 1.0)?;
+        let [r, g, b, _] = CHAMPAGNE;
+        let glint = [(0.0, [r, g, b, 0.85]), (1.0, [r, g, b, 0.0])];
+        let at = point(pill.x + pill.w * 0.30, pill.y);
+        let glint = self.fade_around(&glint, at, (pill.w * 0.34, pill.h * 0.5), 1.0)?;
+        let edge = rounded(edge, radius - 0.5);
         unsafe {
-            self.d2d_target.DrawRoundedRectangle(
-                &rounded(edge, radius - 0.5),
-                &self.brush([1.0, 1.0, 1.0, EDGE[3] + 0.16 * glass], 1.0)?,
-                1.0,
-                None,
-            );
+            self.d2d_target.DrawRoundedRectangle(&edge, &rim, 1.0, None);
+            self.d2d_target
+                .DrawRoundedRectangle(&edge, &glint, 1.0, None);
         }
         Ok(())
     }
@@ -748,34 +910,11 @@ impl Renderer {
         let between = |small: f32, large: f32| small + (large - small) * grown;
         let (rx, ry) = (between(90.0, 250.0), between(60.0, 190.0));
         let strength = between(0.55, 1.0);
-        let stop = |position: f32, alpha: f32| D2D1_GRADIENT_STOP {
-            position,
-            color: color([r, g, b, alpha * strength], f.art_opacity),
-        };
-        unsafe {
-            let stops = self.d2d_target.CreateGradientStopCollection(
-                &[
-                    stop(0.0, 0.44),
-                    stop(0.24, 0.25),
-                    stop(0.5, 0.10),
-                    stop(0.8, 0.0),
-                ],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let brush = self.d2d_target.CreateRadialGradientBrush(
-                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-                    center: point(f.cover.center_x(), f.cover.y + f.cover.h * 0.4),
-                    gradientOriginOffset: point(0.0, 0.0),
-                    radiusX: rx,
-                    radiusY: ry,
-                },
-                None,
-                &stops,
-            )?;
-            self.d2d_target
-                .FillRoundedRectangle(&rounded(pill, radius), &brush);
-        }
+        let shades = [(0.0, 0.44), (0.24, 0.25), (0.5, 0.10), (0.8, 0.0)];
+        let shades = shades.map(|(at, alpha)| (at, [r, g, b, alpha * strength]));
+        let middle = point(f.cover.center_x(), f.cover.y + f.cover.h * 0.4);
+        let light = self.fade_around(&shades, middle, (rx, ry), f.art_opacity)?;
+        self.fill_with(pill, radius, &light);
         Ok(())
     }
 
@@ -866,6 +1005,19 @@ impl Renderer {
         } else {
             self.cover(&self.cover, f.cover, radius, f.art_opacity)?;
         }
+        let edge = Rect::new(
+            f.cover.x + 0.5,
+            f.cover.y + 0.5,
+            f.cover.w - 1.0,
+            f.cover.h - 1.0,
+        );
+        let down = (point(0.0, edge.y), point(0.0, edge.y + edge.h));
+        let rim = [(0.0, [1.0, 1.0, 1.0, 0.42]), (0.6, [1.0, 1.0, 1.0, 0.06])];
+        let rim = self.fade_between(&rim, down, f.art_opacity)?;
+        unsafe {
+            self.d2d_target
+                .DrawRoundedRectangle(&rounded(edge, radius - 0.5), &rim, 1.0, None);
+        }
         let hover = f.hover[Control::Cover.slot()] * f.art_opacity;
         let shade = match self.cover.as_ref().and_then(|c| c.bitmap.as_ref()) {
             Some(_) => [0.0, 0.0, 0.0, 0.5],
@@ -900,7 +1052,9 @@ impl Renderer {
 
     fn in_clock_face<T>(&self, f: &Frame, draw: impl FnOnce() -> T) -> T {
         self.face.set(clock_face(f.model.settings.clock_style));
+        self.metal.set(1.0);
         let drawn = draw();
+        self.metal.set(0.0);
         self.face.set(None);
         drawn
     }
@@ -953,7 +1107,9 @@ impl Renderer {
         let bar = layout::volume_bar(p);
         let grow = 1.5 * f.hover[VOLUME];
         let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
-        self.meter(line, f.volume, tint, f.opacity)?;
+        let quiet = silence(f);
+        let tints = [mixed(GOLD, GREY, quiet), mixed(CHAMPAGNE, GREY, quiet)];
+        self.meter(line, f.volume, tints, f.opacity)?;
         let at = inset(p, 17.0);
         let label = format!("{:.0}", f.volume * 100.0);
         let sound = f.opacity * (1.0 - f.muted);
@@ -1027,7 +1183,7 @@ impl Renderer {
             }
             (View::Clock, ..) if f.timer_set > 0.01 => {
                 let points = edge_points(pill, 1.8, f.timer);
-                self.line_through(&points, 1.8, WHITE, f.opacity * f.timer_set)
+                self.line_through(&points, 1.8, CHAMPAGNE, f.opacity * f.timer_set)
             }
             (View::Power, _, Some(battery)) => {
                 let charge = f32::from(battery.percent) / 100.0 * f.opacity;
@@ -1199,6 +1355,10 @@ impl Renderer {
         color: Color,
         opacity: f32,
     ) -> Result<()> {
+        self.stroke(points, width, &self.brush(color, opacity)?.into())
+    }
+
+    fn stroke(&self, points: &[D2D_POINT_2F], width: f32, brush: &ID2D1Brush) -> Result<()> {
         unsafe {
             let path = self.factory.CreatePathGeometry()?;
             let sink = path.Open()?;
@@ -1206,9 +1366,8 @@ impl Renderer {
             sink.AddLines(&points[1..]);
             sink.EndFigure(D2D1_FIGURE_END_OPEN);
             sink.Close()?;
-            let brush = self.brush(color, opacity)?;
             self.d2d_target
-                .DrawGeometry(&path, &brush, width, &self.round);
+                .DrawGeometry(&path, brush, width, &self.round);
         }
         Ok(())
     }
@@ -1488,7 +1647,8 @@ impl Renderer {
         for (i, (r, (glyph, tint))) in layout::call_buttons().into_iter().zip(looks).enumerate() {
             let hover = f.hover[PAGE + i];
             let tint = mixed(tint, WHITE, 0.18 * hover);
-            self.fill(r, r.h / 2.0, tint, f.opacity * (0.88 + 0.12 * hover))?;
+            let metal = [mixed(tint, WHITE, 0.22), mixed(tint, BLACK, 0.22)];
+            self.coin(r, metal, f.opacity)?;
             self.icon(glyph, r, 16.0, WHITE, f.opacity)?;
         }
         Ok(())
@@ -1504,7 +1664,7 @@ impl Renderer {
             let o = f.opacity * seen;
             match logo.as_ref().filter(|l| l.bitmap.is_some()) {
                 Some(_) => self.cover(logo, place, 7.0, o)?,
-                None => self.icon(icon::BELL, place, 19.0, WHITE, o)?,
+                None => self.icon(icon::BELL, place, 19.0, CHAMPAGNE, o)?,
             }
         }
         let x = place.x + place.w + 12.0;
@@ -1662,16 +1822,20 @@ impl Renderer {
         self.volume_label(f, date, LEFT, f.opacity * t * f.volume_seen)?;
 
         let [cpu, memory, ..] = f.stats;
-        for (name, value, y, timing) in [("CPU", cpu, 22.0, SECOND), ("RAM", memory, 58.0, THIRD)] {
+        for (name, value, from_right, timing) in
+            [("CPU", cpu, 104.0, SECOND), ("RAM", memory, 47.0, THIRD)]
+        {
             let t = part(timing);
             let o = f.opacity * t;
-            let row = Rect::new(p.x + p.w - 128.0, p.y + y, 104.0, 16.0);
-            let row = slid(row, 14.0 * (1.0 - t));
-            self.text(name, row, 13.0, NORMAL, LEFT, GREY, o)?;
-            let label = format!("{:.0}%", value * 100.0);
-            self.text(&label, row, 13.0, BOLD, RIGHT, WHITE, o)?;
-            let bar = Rect::new(row.x, row.y + 21.0, row.w, 4.0);
-            self.meter(bar, value * part(LAST), WHITE, o)?;
+            let middle = (p.x + p.w - from_right, p.y + 45.0);
+            self.scaled(0.8 + 0.2 * t, middle, || {
+                self.ring(middle, 23.0, value * part(LAST), o)?;
+                let inside = Rect::new(middle.0 - 23.0, middle.1 - 10.0, 46.0, 20.0);
+                let label = format!("{:.0}%", value * 100.0);
+                self.text(&label, inside, 12.5, BOLD, CENTER, WHITE, o)?;
+                let below = Rect::new(inside.x, middle.1 + 26.0, 46.0, 16.0);
+                self.text(name, below, 11.0, NORMAL, CENTER, GREY, o)
+            })?;
         }
         self.weather_row(f, p)?;
         self.quote(f, p)
@@ -1779,7 +1943,7 @@ impl Renderer {
     fn tabs(&self, f: &Frame, pill: Rect, opacity: f32) -> Result<()> {
         let pages = f.model.pages();
         let open = layout::tab(pill, f.tab);
-        self.fill(open, open.h / 2.0, [1.0, 1.0, 1.0, 0.13], opacity)?;
+        self.pane(open, open.h / 2.0, 0.24, CHAMPAGNE, opacity)?;
         for (i, page) in pages.iter().enumerate() {
             let offset = layout::tab_offset(i, pages.len());
             let near = 1.0 - ((offset - f.tab).abs() / 20.0).min(1.0);
@@ -1793,7 +1957,7 @@ impl Renderer {
                 _ => icon::HOME,
             };
             let at = layout::tab(pill, offset);
-            self.icon(glyph, at, 13.0, mixed(GREY, WHITE, lit), opacity)?;
+            self.icon(glyph, at, 13.0, mixed(GREY, CHAMPAGNE, lit), opacity)?;
         }
         Ok(())
     }
@@ -1810,11 +1974,20 @@ impl Renderer {
                     let r = layout::system_cell(row, column, cells.len() == 1);
                     let r = slid(r, 14.0 * (1.0 - t));
                     let (name, value, share) = describe(f, *cell);
-                    self.text(&name, r, 13.0, NORMAL, LEFT, GREY, o)?;
-                    self.text(&value, r, 13.0, BOLD, RIGHT, WHITE, o)?;
-                    let bar = Rect::new(r.x, r.y + 23.0, r.w, 4.0);
+                    let lower = if share < 0.0 { 3.5 } else { 0.0 };
+                    let card = Rect::new(r.x - 9.0, r.y - 5.0, r.w + 18.0, layout::ROW - 5.0);
+                    self.pane(card, 11.0, 0.075, WHITE, o)?;
+                    let at = Rect::new(r.x, r.y + lower, r.w, r.h);
+                    self.text(&name, at, 13.0, NORMAL, LEFT, GREY, o)?;
+                    self.text(&value, at, 13.0, BOLD, RIGHT, WHITE, o)?;
+                    let bar = Rect::new(r.x, r.y + 22.0, r.w, 4.0);
                     if share >= 0.0 {
-                        self.meter(bar, share * arrive(f.open, start, 1.0), WHITE, o)?;
+                        self.meter(
+                            bar,
+                            share * arrive(f.open, start, 1.0),
+                            [GOLD, CHAMPAGNE],
+                            o,
+                        )?;
                     }
                 }
             }
@@ -1858,25 +2031,30 @@ impl Renderer {
             let time = slid(time, 14.0 * (1.0 - t));
             let tint = mixed(GREY, WHITE, f.timer_set);
             let label = timer_text(f);
-            self.text(&label, time, 36.0, BOLD, LEFT, tint, f.opacity * t)?;
+            self.metal.set(f.timer_set);
+            let drawn = self.text(&label, time, 36.0, BOLD, LEFT, tint, f.opacity * t);
+            self.metal.set(0.0);
+            drawn?;
 
             let t = part(SECOND);
             let o = f.opacity * t * (0.35 + 0.65 * f.timer_set);
             for spot in [4, 5] {
                 let r = slid(buttons[spot], 14.0 * (1.0 - t));
-                let light = 0.10 + 0.12 * f.hover[PAGE + spot] * f.timer_set;
-                self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, light], o)?;
+                let light = 0.13 + 0.12 * f.hover[PAGE + spot] * f.timer_set;
+                self.pane(r, r.h / 2.0, light, WHITE, o)?;
                 if spot == 5 {
                     self.icon(icon::RESET, r, 14.0, WHITE, o)?;
                 } else {
                     let middle = (r.center_x(), r.y + r.h / 2.0);
-                    self.scaled(0.72, middle, || {
-                        self.control(Control::PlayPause, 1.0 - f.ticking, r, o)
+                    self.coin(r, [CHAMPAGNE, GOLD], o * f.timer_set)?;
+                    let tint = mixed(WHITE, INK, f.timer_set);
+                    self.scaled(0.62, middle, || {
+                        self.control(Control::PlayPause, 1.0 - f.ticking, r, tint, o)
                     })?;
                 }
             }
             let bar = Rect::new(p.x + 24.0, p.y + 66.0, p.w - 48.0, 4.0);
-            self.meter(bar, f.timer * part(LAST), WHITE, f.opacity * t)?;
+            self.meter(bar, f.timer * part(LAST), [GOLD, CHAMPAGNE], f.opacity * t)?;
 
             for (i, minutes) in TIMER_STEPS.iter().enumerate() {
                 let start = THIRD.0 + 0.05 * i as f32;
@@ -1917,7 +2095,14 @@ impl Renderer {
                 let o = f.opacity * t * new.clamp(0.0, 1.0) * (1.0 - ease(f.clips_gone / 0.5));
                 let mut r = layout::clip_row(i);
                 r.y += 8.0 * (1.0 - t) + f.clips_moved * layout::CLIP;
-                self.fill(r, 9.0, [1.0, 1.0, 1.0, 0.13], o * f.hover[PAGE + i])?;
+                let hover = f.hover[PAGE + i];
+                self.pane(
+                    r,
+                    9.0,
+                    0.07 + 0.11 * hover,
+                    mixed(WHITE, CHAMPAGNE, hover),
+                    o,
+                )?;
                 let words = Rect::new(r.x + 10.0, r.y, r.w - 46.0, r.h);
                 self.text(one_line(clip), words, 13.0, NORMAL, LEFT, WHITE, o)?;
             }
@@ -1968,9 +2153,25 @@ impl Renderer {
     }
 
     fn button(&self, label: &str, r: Rect, hover: f32, opacity: f32) -> Result<()> {
-        let light = 0.10 + 0.12 * hover;
-        self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, light], opacity)?;
-        self.text(label, r, 13.0, BOLD, CENTER, WHITE, opacity)
+        let tint = mixed(WHITE, CHAMPAGNE, hover);
+        self.pane(r, r.h / 2.0, 0.13 + 0.14 * hover, tint, opacity)?;
+        self.text(label, r, 13.0, BOLD, CENTER, tint, opacity)
+    }
+
+    // a round button of polished metal
+    fn coin(&self, r: Rect, [light, deep]: [Color; 2], opacity: f32) -> Result<()> {
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        let middle = point(r.center_x(), r.y + r.h / 2.0);
+        self.shine(middle, r.w * 0.85, deep, opacity * 0.8)?;
+        let slope = (
+            point(r.x + r.w * 0.2, r.y),
+            point(r.x + r.w * 0.8, r.y + r.h),
+        );
+        let shades = [(0.0, mixed(light, WHITE, 0.5)), (0.45, light), (1.0, deep)];
+        self.fill_with(r, r.h / 2.0, &self.fade_between(&shades, slope, opacity)?);
+        Ok(())
     }
 
     fn month(&self, f: &Frame, p: Rect, by: i32, first: i32, opacity: f32) -> Result<()> {
@@ -1991,8 +2192,8 @@ impl Renderer {
             let is_today = by == 0 && day == today.day;
             let tint = if is_today {
                 let dot = Rect::new(r.center_x() - 10.5, r.y, 21.0, 21.0);
-                self.fill(dot, 10.5, WHITE, opacity * t)?;
-                BLACK
+                self.coin(dot, [CHAMPAGNE, GOLD], opacity * t)?;
+                INK
             } else if column as i32 == (5 - first).rem_euclid(7)
                 || column as i32 == (6 - first).rem_euclid(7)
             {
@@ -2079,7 +2280,9 @@ impl Renderer {
             let line = Rect::new(bar.x, bar.y - grow, bar.w, bar.h + grow * 2.0);
             let shown = (media.progress_at(f.now) + f.behind).clamp(0.0, 1.0);
             let played = shown * part(THIRD);
-            self.meter(line, played, WHITE, f.opacity * t)?;
+            let [r, g, b] = self.accent(f.now, [GOLD[0], GOLD[1], GOLD[2]]);
+            let tints = [[r, g, b, 1.0], mixed([r, g, b, 1.0], WHITE, 0.8)];
+            self.meter(line, played, tints, f.opacity * t)?;
             let o = f.opacity * part(THIRD);
             let times = Rect::new(bar.x, p.y + 115.0, bar.w, 16.0);
             let position = track_time(f64::from(shown) * media.duration);
@@ -2103,16 +2306,31 @@ impl Renderer {
             let middle = (r.center_x(), r.y + r.h / 2.0);
             self.scaled(0.6 + 0.4 * t, middle, || {
                 let hover = f.hover[control.slot()];
+                if control == Control::PlayPause {
+                    let [r1, g1, b1] = self.accent(f.now, [GOLD[0], GOLD[1], GOLD[2]]);
+                    let accent = [r1, g1, b1, 1.0];
+                    let metal = [mixed(accent, WHITE, 0.82), mixed(accent, WHITE, 0.35)];
+                    self.scaled(0.94 + 0.06 * hover, middle, || self.coin(r, metal, o))?;
+                    return self
+                        .scaled(0.74, middle, || self.control(control, f.paused, r, INK, o));
+                }
                 self.scaled(0.8 + 0.2 * hover, middle, || {
-                    self.fill(r, r.w / 2.0, [1.0, 1.0, 1.0, 0.09], o * hover)
+                    self.pane(r, r.w / 2.0, 0.14, WHITE, o * hover)
                 })?;
-                self.control(control, f.paused, r, o)
+                self.control(control, f.paused, r, WHITE, o)
             })?;
         }
         Ok(())
     }
 
-    fn control(&self, control: Control, paused: f32, r: Rect, opacity: f32) -> Result<()> {
+    fn control(
+        &self,
+        control: Control,
+        paused: f32,
+        r: Rect,
+        tint: Color,
+        opacity: f32,
+    ) -> Result<()> {
         let size = if control == Control::PlayPause {
             29.0
         } else {
@@ -2125,7 +2343,7 @@ impl Renderer {
                 r.y + r.h / 2.0 + (y - 11.0) * scale,
             )
         };
-        let brush = self.brush(WHITE, opacity)?;
+        let brush = self.brush(tint, opacity)?;
         let line = |x: f32, top: f32, bottom: f32, width: f32| unsafe {
             self.d2d_target.DrawLine(
                 at(x, top),
@@ -2208,14 +2426,91 @@ impl Renderer {
         Ok(())
     }
 
-    fn meter(&self, r: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
-        self.fill(r, r.h / 2.0, TRACK, opacity)?;
-        let value = value.clamp(0.0, 1.0);
-        if value > 0.0 {
-            let filled = Rect::new(r.x, r.y, (r.w * value).max(r.h), r.h);
-            self.fill(filled, r.h / 2.0, tint, opacity)?;
+    fn meter(&self, r: Rect, value: f32, tints: [Color; 2], opacity: f32) -> Result<()> {
+        if opacity <= 0.0 {
+            return Ok(());
         }
+        let deep = [(0.0, [0.0, 0.0, 0.0, 0.34]), (1.0, [1.0, 1.0, 1.0, 0.13])];
+        let down = (point(0.0, r.y), point(0.0, r.y + r.h));
+        self.fill(r, r.h / 2.0, [1.0, 1.0, 1.0, 0.07], opacity)?;
+        self.fill_with(r, r.h / 2.0, &self.fade_between(&deep, down, opacity)?);
+        let value = value.clamp(0.0, 1.0);
+        if value <= 0.0 {
+            return Ok(());
+        }
+        let filled = Rect::new(r.x, r.y, (r.w * value).max(r.h), r.h);
+        let end = filled.x + filled.w;
+        let along = (point(r.x, 0.0), point(end, 0.0));
+        let shades = [(0.0, tints[0]), (1.0, tints[1])];
+        self.fill_with(
+            filled,
+            r.h / 2.0,
+            &self.fade_between(&shades, along, opacity)?,
+        );
+        self.shine(
+            point(end - r.h / 2.0, r.y + r.h / 2.0),
+            r.h * 2.6,
+            tints[1],
+            opacity,
+        )
+    }
+
+    // a soft light around the end of a bar
+    fn shine(&self, at: D2D_POINT_2F, size: f32, tint: Color, opacity: f32) -> Result<()> {
+        let [r, g, b, a] = tint;
+        let shades = [
+            (0.0, [r, g, b, 0.50 * a]),
+            (0.4, [r, g, b, 0.18 * a]),
+            (1.0, [r, g, b, 0.0]),
+        ];
+        let brush = self.fade_around(&shades, at, (size, size), opacity)?;
+        let spot = D2D1_ELLIPSE {
+            point: at,
+            radiusX: size,
+            radiusY: size,
+        };
+        unsafe { self.d2d_target.FillEllipse(&spot, &brush) };
         Ok(())
+    }
+
+    // a share as a glowing ring, warmer when it is nearly full
+    fn ring(&self, (x, y): (f32, f32), size: f32, value: f32, opacity: f32) -> Result<()> {
+        const WIDE: f32 = 4.0;
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        let radius = size - WIDE / 2.0;
+        let around = D2D1_ELLIPSE {
+            point: point(x, y),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        let hot = ease((value - 0.75) / 0.2);
+        let tints = [mixed(GOLD, EMBER, hot), mixed(CHAMPAGNE, ORANGE, hot)];
+        let across = (point(x - size, y + size), point(x + size, y - size));
+        let shades = [(0.15, tints[0]), (0.85, tints[1])];
+        unsafe {
+            let track = self.brush([1.0, 1.0, 1.0, 0.10], opacity)?;
+            self.d2d_target.DrawEllipse(&around, &track, WIDE, None);
+        }
+        let value = value.clamp(0.0, 1.0);
+        if value < 0.004 {
+            return Ok(());
+        }
+        let steps = (60.0 * value).ceil().max(2.0) as i32;
+        let points: Vec<_> = (0..=steps)
+            .map(|i| {
+                let turn = value * i as f32 / steps as f32;
+                let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+                point(x + radius * sin, y - radius * cos)
+            })
+            .collect();
+        let glow = self.fade_between(&shades, across, opacity * 0.05)?;
+        for wide in [3.4, 2.7, 2.1, 1.6] {
+            self.stroke(&points, WIDE * wide, &glow)?;
+        }
+        self.stroke(&points, WIDE, &self.fade_between(&shades, across, opacity)?)?;
+        self.shine(points[points.len() - 1], WIDE * 1.8, tints[1], opacity)
     }
 
     fn cover(&self, cover: &Option<Cover>, r: Rect, radius: f32, opacity: f32) -> Result<()> {
@@ -2439,11 +2734,32 @@ impl Renderer {
             }
             return Ok(());
         }
+        let metal = self.metal.get();
+        let brush: ID2D1Brush = if metal > 0.0 {
+            let [r1, g1, b1, a] = tint;
+            let shade = |r2: f32, g2: f32, b2: f32| {
+                let [r2, g2, b2, _] = mixed(WHITE, [r2, g2, b2, 1.0], metal);
+                [r1 * r2, g1 * g2, b1 * b2, a]
+            };
+            let middle = r.y + r.h / 2.0;
+            let down = (
+                point(0.0, middle - size * 0.34),
+                point(0.0, middle + size * 0.40),
+            );
+            let shades = [
+                (0.0, tint),
+                (0.45, shade(1.0, 0.97, 0.91)),
+                (1.0, shade(0.90, 0.74, 0.52)),
+            ];
+            self.fade_between(&shades, down, opacity)?
+        } else {
+            self.brush(tint, opacity)?.into()
+        };
         unsafe {
             self.d2d_target.DrawTextLayout(
                 point(r.x, r.y),
                 line,
-                &self.brush(tint, opacity)?,
+                &brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
             );
         }
@@ -2771,7 +3087,7 @@ fn sign_tint(sign: Sign) -> Color {
         Sign::Star | Sign::Sun => SUN,
         Sign::Moon => MOONLIGHT,
         Sign::Download => GREEN,
-        _ => WHITE,
+        _ => CHAMPAGNE,
     }
 }
 
@@ -2838,6 +3154,28 @@ fn slid(r: Rect, x: f32) -> Rect {
 
 fn inset(r: Rect, dx: f32) -> Rect {
     Rect::new(r.x + dx, r.y, r.w - dx * 2.0, r.h)
+}
+
+fn see_through(opacity: f32) -> D2D1_BRUSH_PROPERTIES {
+    D2D1_BRUSH_PROPERTIES {
+        opacity,
+        transform: Matrix3x2::identity(),
+    }
+}
+
+const GRAIN: u32 = 128;
+
+// keeps the dark gradients from showing steps
+fn grain() -> Vec<u8> {
+    let pixels = (0..GRAIN * GRAIN).flat_map(|i| {
+        let much = random(i + 20_000) * 2.0 - 1.0;
+        if much > 0.0 {
+            [(much * 4.0) as u8; 4]
+        } else {
+            [0, 0, 0, (much * -9.0) as u8]
+        }
+    });
+    pixels.collect()
 }
 
 #[cfg(test)]

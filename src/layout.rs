@@ -1,7 +1,7 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 374.0;
+pub const CANVAS_H: f32 = 408.0;
 pub const TOP: f32 = 10.0;
 
 // how wide the pills are that depend on what is in them
@@ -276,7 +276,7 @@ pub fn tab_at(pill: Rect, count: usize, point: (f32, f32)) -> Option<usize> {
     (0..count).find(|&i| tab(pill, tab_offset(i, count)).contains(point))
 }
 
-pub const ROW: f32 = 38.0;
+pub const ROW: f32 = 42.0;
 
 // a cell of the system page, or both of a row
 pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
@@ -284,7 +284,7 @@ pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
     let w = (p.w - 48.0 - 24.0) / 2.0;
     let x = p.x + 24.0 + column as f32 * (w + 24.0);
     let w = if wide { p.w - 48.0 } else { w };
-    Rect::new(x, p.y + 18.0 + row as f32 * ROW, w, 20.0)
+    Rect::new(x, p.y + 16.0 + row as f32 * ROW, w, 20.0)
 }
 
 pub fn month_arrows() -> [Rect; 2] {

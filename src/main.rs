@@ -467,6 +467,7 @@ impl App {
             self.date = system::date_text();
             self.model.set_today(system::today(), now);
             let (hour, minute) = system::hour_and_minute();
+            self.model.daylight = hour as f32 + minute as f32 / 60.0;
             let time = system::time_text(self.model.settings.hours, false);
             // not in the middle of a film
             if self.model.strike(hour, minute, &time, now) && self.visible {

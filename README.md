@@ -13,7 +13,7 @@ small `.exe` that draws itself with native Windows APIs.
 
 | | |
 |---|---|
-| <img src="docs/clock.png" width="300" alt="Clock pill"> | **Clock**, with five styles, seconds and battery level on laptops |
+| <img src="docs/clock.png" width="300" alt="Clock pill"> | **Clock**, in gold on dark glass, with the battery level on laptops |
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
 | <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify, YouTube, Netflix, Discord and Steam** pour into the island when you open them |
 | <img src="docs/dashboard.png" width="300" alt="Home page with time, CPU, RAM, weather and a quote"> | **Home** with the date, CPU and RAM, the weather and a quote for the day |
@@ -21,9 +21,12 @@ small `.exe` that draws itself with native Windows APIs.
 | <img src="docs/calendar.png" width="300" alt="Calendar page"> | **Calendar** |
 | <img src="docs/tools.png" width="300" alt="Timer and power buttons"> | **Timer**, and buttons to lock, sleep and restart |
 | <img src="docs/clipboard.png" width="300" alt="Copied texts"> | **Clipboard history**: the last five copied texts, only kept in memory |
-| <img src="docs/message.png" width="300" alt="A notification in the island"><br><img src="docs/call.png" width="300" alt="A call with answer and decline"> | **Notifications and calls** from other apps, if you turn them on |
+| <img src="docs/message.png" width="300" alt="A notification in the island"><br><img src="docs/call.png" width="300" alt="A call with answer and decline"> | **Notifications and calls** from other apps |
 | <img src="docs/volume.png" width="300" alt="Volume pill"><br><img src="docs/charging.png" width="300" alt="Charging pill"><br><img src="docs/note.png" width="300" alt="Caps Lock notice"> | **Notices** for volume, charging, Caps Lock, finished downloads and more |
 | <img src="docs/update.png" width="300" alt="Pink pill that says Update available"> | **Updates** itself when you click |
+
+The light in the glass follows the day: blue at noon, amber at sunset, deep sapphire at
+night. While music plays, it takes the colour of the cover.
 
 It also hides itself while a full-screen app is in front, and clicks beside the
 island go through to the window behind it.

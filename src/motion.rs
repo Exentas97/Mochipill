@@ -201,11 +201,11 @@ impl Motion {
         let room = self.view == View::Clock || !is_small(self.view);
         self.corner.target = on(room && season.is_some());
         // out of the way of buttons and the battery
-        let free = match self.view {
-            View::Clock => model.battery.is_none(),
-            view => view == View::Dashboard,
+        self.corner_size.target = match self.view {
+            View::Clock if model.battery.is_none() => 1.0,
+            View::Dashboard => 0.72,
+            _ => 0.6,
         };
-        self.corner_size.target = if free { 1.0 } else { 0.6 };
         self.weather.target = on(model.has_weather());
         self.quote.target = on(model.settings.quote);
         if self.open == 0.0 {
@@ -742,7 +742,7 @@ mod tests {
         let mut old = (0.0, 1.0);
         for (view, seen, size) in [
             (View::Clock, 1.0, 1.0),
-            (View::Dashboard, 1.0, 1.0),
+            (View::Dashboard, 1.0, 0.72),
             (View::Calendar, 1.0, 0.6),
             (View::Media, 0.0, 0.6),
             (View::Clock, 1.0, 1.0),

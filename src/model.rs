@@ -391,6 +391,8 @@ pub struct Model {
     expanded: bool,
     page: Option<View>,
     pub today: Day,
+    // hours since midnight, for the light in the glass
+    pub daylight: f32,
     ringing: bool,
     // both kept while they fade away
     pub call: Option<Call>,

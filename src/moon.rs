@@ -52,7 +52,7 @@ pub fn paint(side: usize) -> Vec<u8> {
         let sun = x * LIGHT.0 + z * LIGHT.1 + 0.05 * rough;
         let lit = smooth(sun / 0.30);
         let [r1, g1, b1] = mixed(AMBER, IVORY, smooth(sun / 0.45));
-        let dark = 0.15 + 0.12 * r * r;
+        let dark = 0.26 + 0.16 * r * r;
         let shade = |sunny: f32, earth: f32| {
             (sunny * lit * (0.72 + 0.28 * ground) + earth * dark * ground * (1.0 - lit)).min(1.0)
         };
