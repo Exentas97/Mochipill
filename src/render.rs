@@ -54,6 +54,7 @@ use crate::model::{
     Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
+use crate::moon;
 use crate::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::quotes;
 use crate::scene::Scene;
@@ -173,7 +174,6 @@ pub struct Frame<'a> {
     pub scene: Option<Scene>,
     pub scene_seen: f32,
     pub season: Option<Season>,
-    pub season_seen: f32,
     // the decoration in the top right corner
     pub corner: f32,
     pub corner_size: f32,
@@ -1029,7 +1029,6 @@ impl Renderer {
                 let points = edge_points(pill, 1.8, f.timer);
                 self.line_through(&points, 1.8, WHITE, f.opacity * f.timer_set)
             }
-            (View::Clock, ..) => self.lights(f, pill),
             (View::Power, _, Some(battery)) => {
                 let charge = f32::from(battery.percent) / 100.0 * f.opacity;
                 self.edge_light(pill, charge, charge_tint(battery), f.opacity)
@@ -1050,6 +1049,16 @@ impl Renderer {
     }
 
     fn paint_corner(&self, season: Season) -> Result<ID2D1Bitmap> {
+        let strokes = match season {
+            Season::Christmas => fir::strokes(),
+            Season::NewYear => firework::strokes(),
+            Season::Eid => {
+                // twice as fine, because it turns
+                let side = 2.0 * moon::REACH * moon::RADIUS * self.scale * 2.0;
+                let side = side.ceil() as u32;
+                return self.bitmap(side, side, &moon::paint(side as usize));
+            }
+        };
         let size = D2D_SIZE_F {
             width: corner::WIDE + corner::SPARE,
             height: corner::TALL + corner::SPARE,
@@ -1064,7 +1073,7 @@ impl Renderer {
             )?;
             target.BeginDraw();
             target.Clear(Some(&color([0.0; 4], 1.0)));
-            for s in season.strokes() {
+            for s in strokes {
                 let brush = target.CreateSolidColorBrush(&color(s.tint, 1.0), None)?;
                 target.DrawLine(at(s.from), at(s.to), &brush, s.width, &self.round);
             }
@@ -1078,23 +1087,35 @@ impl Renderer {
         let Some((season, painted)) = self.corner.as_ref().filter(|_| f.corner > 0.0) else {
             return Ok(());
         };
-        let size = f.corner_size * radius / layout::corner_radius(f32::MAX);
-        let turn = match season {
-            Season::Christmas => fir::sway(f.now, f.open),
-            _ => 0.0,
-        };
-        let (sin, cos) = turn.sin_cos();
+        let full = layout::corner_radius(f32::MAX);
+        let size = f.corner_size * radius / full;
         // measured from the right corner, so across goes left
-        let turned = Matrix3x2 {
-            M11: -size * cos,
-            M12: size * sin,
-            M21: size * sin,
-            M22: size * cos,
-            M31: pill.x + pill.w,
-            M32: pill.y,
+        let turned = |(x, y): (f32, f32), wide: f32, tall: f32, turn: f32| {
+            let (sin, cos) = turn.sin_cos();
+            Matrix3x2 {
+                M11: wide * cos,
+                M12: tall * sin,
+                M21: -wide * sin,
+                M22: tall * cos,
+                M31: pill.x + pill.w - x,
+                M32: pill.y + y,
+            }
         };
         let spare = corner::SPARE;
-        let all = Rect::new(-spare, -spare, corner::WIDE + spare, corner::TALL + spare);
+        let whole = Rect::new(-spare, -spare, corner::WIDE + spare, corner::TALL + spare);
+        let (turned, whole) = match season {
+            Season::Christmas => {
+                let sway = fir::sway(f.now, f.open);
+                (turned((0.0, 0.0), -size, size, sway), whole)
+            }
+            Season::NewYear => (turned((0.0, 0.0), -size, size, 0.0), whole),
+            Season::Eid => {
+                let moon = moon::place(radius, full, f.corner_size);
+                let reach = moon.radius * moon::REACH;
+                let whole = Rect::new(-reach, -reach, reach * 2.0, reach * 2.0);
+                (turned(moon.at, 1.0, 1.0, moon.turn), whole)
+            }
+        };
         self.layer(pill, radius, f.corner, || {
             let mut before = Matrix3x2::default();
             unsafe {
@@ -1102,7 +1123,7 @@ impl Renderer {
                 self.d2d_target.SetTransform(&turned);
                 self.d2d_target.DrawBitmap(
                     painted,
-                    Some(&rect(all)),
+                    Some(&rect(whole)),
                     1.0,
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                     None,
@@ -1154,52 +1175,6 @@ impl Renderer {
             self.d2d_target.FillEllipse(&spot, &brush);
         }
         Ok(())
-    }
-
-    // a string of small lights for the holidays
-    fn lights(&self, f: &Frame, pill: Rect) -> Result<()> {
-        let Some(season) = f.season.filter(|_| f.season_seen > 0.0) else {
-            return Ok(());
-        };
-        const COUNT: usize = 9;
-        let tints = season.lights();
-        if tints.is_empty() {
-            return Ok(());
-        }
-        for i in 0..COUNT {
-            let along = 0.12 + 0.76 * i as f32 / (COUNT - 1) as f32;
-            let Some(&(x, y)) = layout::lower_edge(pill, 2.2, along).last() else {
-                continue;
-            };
-            let [r, g, b] = tints[i % tints.len()];
-            for (size, light) in [(4.2, 0.16), (2.8, 0.26), (1.5, 1.0)] {
-                let dot = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-                let o = f.opacity * f.season_seen * light;
-                self.fill(dot, size, [r, g, b, 1.0], o)?;
-            }
-        }
-        Ok(())
-    }
-
-    // horns to the right, like the glyph on flags
-    fn crescent(&self, (x, y): (f32, f32), size: f32, tint: Color, opacity: f32) -> Result<()> {
-        const POINTS: i32 = 28;
-        let arc = |middle: f32, radius: f32, from: f32, to: f32| {
-            (0..=POINTS).map(move |i| {
-                let angle = from + (to - from) * i as f32 / POINTS as f32;
-                point(x + middle + radius * angle.cos(), y + radius * angle.sin())
-            })
-        };
-        // where the smaller circle cuts the bigger one
-        let (inner, off) = (size * 0.80, size * 0.36);
-        let cut = (off * off + size * size - inner * inner) / (2.0 * off);
-        let outside = (cut / size).acos();
-        let inside = ((cut - off) / inner).acos();
-        let turn = std::f32::consts::TAU;
-        let shape: Vec<_> = arc(0.0, size, outside, turn - outside)
-            .chain(arc(off, inner, turn - inside, inside))
-            .collect();
-        self.soft_polygon(&shape, &self.brush(tint, opacity)?, 0.4)
     }
 
     fn edge_light(&self, pill: Rect, value: f32, tint: Color, opacity: f32) -> Result<()> {
@@ -1647,10 +1622,6 @@ impl Renderer {
         // from the top of the pill, behind the tabs
         let top = place.y - layout::STRIP;
         let tall = place.h + layout::STRIP;
-        if scene == Scene::Crescent {
-            let at = (place.x + place.w * 0.575, top + 60.0);
-            self.crescent(at, 11.0, SUN, o * 0.85)?;
-        }
         for speck in scene.specks(f.now) {
             let (x, y) = (place.x + place.w * speck.x, top + tall * speck.y);
             let o = o * speck.light;
@@ -1660,11 +1631,7 @@ impl Renderer {
             } else {
                 let size = speck.size;
                 let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-                let tint = match scene {
-                    Scene::Crescent => SUN,
-                    _ => WHITE,
-                };
-                self.fill(r, size, tint, o)?;
+                self.fill(r, size, WHITE, o)?;
             }
         }
         Ok(())

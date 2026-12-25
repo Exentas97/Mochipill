@@ -67,7 +67,6 @@ pub struct Motion {
     scene: Option<Scene>,
     scene_seen: Spring,
     season: Option<Season>,
-    season_seen: Spring,
     corner: Spring,
     corner_size: Spring,
     // the tick glides between rows, and they make way for a new one
@@ -131,7 +130,6 @@ impl Motion {
             scene: None,
             scene_seen: Spring::gentle(0.0),
             season: None,
-            season_seen: Spring::gentle(0.0),
             corner: Spring::gentle(0.0),
             corner_size: Spring::gentle(1.0),
             clip: Spring::fluid(0.0),
@@ -200,9 +198,8 @@ impl Motion {
             self.season = season;
         }
         let season = season.filter(|_| season == self.season);
-        self.season_seen.target = on(season.is_some());
         let room = self.view == View::Clock || !is_small(self.view);
-        self.corner.target = on(room && season.is_some_and(Season::has_corner));
+        self.corner.target = on(room && season.is_some());
         // out of the way of buttons and the battery
         let free = match self.view {
             View::Clock => model.battery.is_none(),
@@ -268,7 +265,9 @@ impl Motion {
     pub fn scene_moves(&self) -> bool {
         let page = self.view == View::Dashboard;
         let falls = page && self.scene.is_some() && self.scene_seen.value > 0.0;
-        falls || (self.is_open() && self.corner.value > 0.01)
+        // the moon is still
+        let glitters = self.season != Some(Season::Eid) && self.corner.value > 0.01;
+        falls || (self.is_open() && glitters)
     }
 
     fn set_clips(&mut self, model: &Model) {
@@ -427,7 +426,6 @@ impl Motion {
             &mut self.glass,
             &mut self.colours,
             &mut self.scene_seen,
-            &mut self.season_seen,
             &mut self.corner,
             &mut self.corner_size,
             &mut self.clip,
@@ -501,7 +499,6 @@ impl Motion {
             scene: self.scene,
             scene_seen: self.scene_seen.value,
             season: self.season,
-            season_seen: self.season_seen.value,
             corner: self.corner.value.clamp(0.0, 1.0),
             corner_size: self.corner_size.value,
             clip: self.clip.value,

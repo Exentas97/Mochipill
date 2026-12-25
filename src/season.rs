@@ -1,7 +1,4 @@
 use crate::calendar::{self, Day};
-use crate::corner::Stroke;
-use crate::scene::Scene;
-use crate::{fir, firework};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Season {
@@ -10,42 +7,12 @@ pub enum Season {
     Eid,
 }
 
-const GOLD: [f32; 3] = [1.0, 0.80, 0.36];
-
 impl Season {
     pub fn on(day: Day) -> Option<Self> {
         match (day.month, day.day) {
             (12, 24..=26) => Some(Self::Christmas),
             (12, 31) | (1, 1) => Some(Self::NewYear),
             _ => is_eid(day).then_some(Self::Eid),
-        }
-    }
-
-    pub fn scene(self) -> Option<Scene> {
-        match self {
-            // these have the corner of the pill instead
-            Self::Christmas | Self::NewYear => None,
-            Self::Eid => Some(Scene::Crescent),
-        }
-    }
-
-    pub fn has_corner(self) -> bool {
-        self != Self::Eid
-    }
-
-    // what is painted once in the corner
-    pub fn strokes(self) -> Vec<Stroke> {
-        match self {
-            Self::Christmas => fir::strokes(),
-            Self::NewYear => firework::strokes(),
-            Self::Eid => Vec::new(),
-        }
-    }
-
-    pub fn lights(self) -> &'static [[f32; 3]] {
-        match self {
-            Self::Christmas | Self::NewYear => &[],
-            Self::Eid => &[GOLD, [0.42, 0.90, 0.72]],
         }
     }
 }

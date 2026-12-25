@@ -6,7 +6,6 @@ pub enum Scene {
     Rain,
     Snow,
     Stars,
-    Crescent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,7 +32,7 @@ impl Scene {
         let count = match self {
             Self::Rain => 34,
             Self::Snow => 38,
-            Self::Stars | Self::Crescent => 26,
+            Self::Stars => 26,
         };
         (0..count).map(|i| self.speck(i, now)).collect()
     }
@@ -65,7 +64,7 @@ impl Scene {
                     light: seen * (0.25 + 0.4 * near),
                 }
             }
-            Self::Stars | Self::Crescent => {
+            Self::Stars => {
                 let turn = now * f64::from(0.6 + 1.2 * pace) + f64::from(start) * 6.3;
                 Speck {
                     x,

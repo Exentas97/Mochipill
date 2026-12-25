@@ -15,6 +15,7 @@ pub mod inbox;
 pub mod layout;
 pub mod media;
 pub mod model;
+pub mod moon;
 pub mod motion;
 pub mod power;
 pub mod quotes;
