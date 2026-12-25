@@ -6,6 +6,8 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 - Runs on Linux too, with a package for Ubuntu.
@@ -89,5 +91,6 @@ First version.
 - Hides while a full-screen app is in front.
 - *Start with Windows* and *Quit* in the right-click menu.
 
-[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.1.0...main
+[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.2.0...main
+[0.2.0]: https://github.com/Exentas97/Mochipill/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Exentas97/Mochipill/releases/tag/v0.1.0
