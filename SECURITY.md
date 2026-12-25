@@ -7,9 +7,14 @@ Fixes are made for the latest release only.
 
 ## What the app can access
 
-- It reads the current media session, volume, battery, CPU and memory use from Windows.
-- It collects no data. The only network use is asking GitHub for a newer release
-  and downloading it. The file must match the checksum published with it.
+- It reads what is playing, the volume, battery, CPU, memory and other sensors, the
+  titles of open windows, notifications of other apps, the last five copied texts and
+  the names of finished downloads. All of it stays on your computer, and copied texts
+  and notifications are only kept in memory.
+- It collects no data. It uses the network for two things:
+  - It asks GitHub for a newer release and downloads it. The file must
+    match the checksum published with it.
+  - Once you choose a city, it asks Open-Meteo for the weather there.
 - It writes one registry value, under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and only when you turn on
   startup in the installer. Uninstalling removes the value.

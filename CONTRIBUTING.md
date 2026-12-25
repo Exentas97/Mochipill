@@ -34,7 +34,8 @@ For anything security related, follow [SECURITY.md](SECURITY.md) instead.
 - **Keep logic testable.** `anim`, `layout` and `model` contain no Windows calls.
   Put decisions there, with a test, and keep the other modules thin.
 - **Respect the user.** No telemetry, and no system changes that were not asked
-  for. The update check is the only thing that uses the network.
+  for. [SECURITY.md](SECURITY.md) lists everything that uses the network. Keep that
+  list short and true.
 
 ## Releasing (maintainers)
 
