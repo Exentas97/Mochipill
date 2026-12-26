@@ -1,8 +1,9 @@
 use crate::model::View;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 408.0;
-pub const TOP: f32 = 10.0;
+pub const CANVAS_H: f32 = 410.0;
+// room above the pill for the snow that piles up in winter
+pub const TOP: f32 = 12.0;
 
 // how wide the pills are that depend on what is in them
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -313,6 +314,8 @@ pub const GAME_CELL: f32 = 78.0;
 pub const QUOTE: f32 = 42.0;
 // height of the weather on the home page
 pub const WEATHER: f32 = 34.0;
+// room under the quote for what happens at the end of the year
+pub const EVENT: f32 = 58.0;
 
 pub const CLIP: f32 = 31.0;
 

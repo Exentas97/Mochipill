@@ -67,6 +67,8 @@ pub struct Motion {
     scene: Option<Scene>,
     scene_seen: Spring,
     season: Option<Season>,
+    // something moves at the bottom of the home page
+    event: bool,
     corner: Spring,
     corner_size: Spring,
     // the tick glides between rows, and they make way for a new one
@@ -130,6 +132,7 @@ impl Motion {
             scene: None,
             scene_seen: Spring::gentle(0.0),
             season: None,
+            event: false,
             corner: Spring::gentle(0.0),
             corner_size: Spring::gentle(1.0),
             clip: Spring::fluid(0.0),
@@ -192,6 +195,7 @@ impl Motion {
         self.glass.target = on(model.settings.theme == Theme::Glass);
         self.set_scene(model.scene());
         self.colours.target = on(model.settings.moving_edge);
+        self.event = model.event().is_some();
         let season = model.season();
         // one is gone before the next comes in
         if season.is_some() && self.corner.value < 0.01 {
@@ -267,7 +271,7 @@ impl Motion {
         let falls = page && self.scene.is_some() && self.scene_seen.value > 0.0;
         // the moon is still
         let glitters = self.season != Some(Season::Eid) && self.corner.value > 0.01;
-        falls || (self.is_open() && glitters)
+        falls || (page && self.event) || (self.is_open() && glitters)
     }
 
     fn set_clips(&mut self, model: &Model) {

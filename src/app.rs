@@ -437,11 +437,14 @@ impl App {
             self.window.beep();
         }
         let timing = self.model.timer.is_running();
+        // as often as the sound bars, which is enough for falling snow
+        let snow = self.model.frosty() && layout::is_small(view) && !self.model.gaming;
         let colours = self.model.settings.moving_edge;
         let live = colours
             || timing
             || moving
             || bars
+            || snow
             || self.model.pointer_inside()
             || self.model.waiting();
         if on_screen && (live || self.dirty) {
@@ -459,11 +462,21 @@ impl App {
         Ok(match () {
             () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
-            () if bars || colours => Some(BARS_WAIT),
+            () if bars || colours || snow => Some(BARS_WAIT),
             () if timing && !self.model.pointer_inside() => Some(IDLE_WAIT),
             () if live => Some(POINTER_WAIT),
             () => Some(IDLE_WAIT.min(next_clock)),
         })
+    }
+
+    // where the window hears the mouse. windows knows where it is anywhere, but
+    // linux only over this, so the snow on top of the pill has to be part of it
+    fn felt(&self) -> layout::Rect {
+        let pill = self.motion.pill();
+        let snow =
+            cfg!(target_os = "linux") && self.model.frosty() && layout::is_small(self.model.view());
+        let up = if snow { pill.y.max(0.0) } else { 0.0 };
+        layout::Rect::new(pill.x, pill.y - up, pill.w, pill.h + up)
     }
 
     fn present(&mut self, pointer: Option<(f32, f32)>, now: f64) -> Result<()> {
@@ -479,6 +492,6 @@ impl App {
         let hidden = (1.0 - self.shown.value) * self.motion.pill().h;
         let seen = self.shown.value.clamp(0.0, 1.0);
         self.window
-            .present(self.renderer.canvas(), self.motion.pill(), hidden, seen)
+            .present(self.renderer.canvas(), self.felt(), hidden, seen)
     }
 }
