@@ -1,6 +1,6 @@
 use island::model::{Model, View};
 use island::platform::media::Command;
-use island::settings::{Hours, Settings};
+use island::settings::Settings;
 
 use crate::app::Action;
 
@@ -30,45 +30,8 @@ impl Menu {
         }
         match model.view() {
             View::Player => menu.player(main, model.is_playing())?,
-            View::Dashboard => {
-                menu.weather(main, settings)?;
-                menu.line(main)?;
-                menu.switch(main, "Quote of the day", settings, |s| &mut s.quote)?;
-                menu.switch(main, "Greeting", settings, |s| &mut s.greeting)?;
-            }
-            View::System => {
-                menu.switch(main, "Game bar", settings, |s| &mut s.game_bar)?;
-                menu.switch(main, "Busy notice", settings, |s| &mut s.tell_busy)?;
-                menu.switch(main, "Finished downloads", settings, |s| {
-                    &mut s.tell_downloads
-                })?;
-                menu.switch(main, "Pause music when locked", settings, |s| {
-                    &mut s.pause_when_locked
-                })?;
-            }
-            View::Calendar => {
-                menu.formats(main, settings)?;
-                menu.line(main)?;
-                menu.switch(main, "Hourly chime", settings, |s| &mut s.chime)?;
-                menu.switch(main, "Seconds", settings, |s| &mut s.seconds)?;
-            }
-            View::Tools => {
-                menu.switch(main, "Lock notices", settings, |s| &mut s.tell_locks)?;
-                menu.switch(main, "Notifications", settings, |s| &mut s.notifications)?;
-                menu.switch(main, "Calls", settings, |s| &mut s.calls)?;
-                menu.switch(main, "Pause music when locked", settings, |s| {
-                    &mut s.pause_when_locked
-                })?;
-            }
-            View::Clipboard => {
-                menu.switch(main, "Keep copied texts", settings, |s| &mut s.clipboard)?;
-                menu.item(main, "Clear copied texts", false, Action::ForgetClips)?;
-            }
-            _ => {
-                menu.weather(main, settings)?;
-                menu.line(main)?;
-                menu.switch(main, "Hourly chime", settings, |s| &mut s.chime)?;
-            }
+            View::Clipboard => menu.item(main, "Clear copied texts", false, Action::ForgetClips)?,
+            _ => menu.weather(main, settings)?,
         }
         menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
@@ -98,21 +61,6 @@ impl Menu {
             let mut without = settings.clone();
             without.place = None;
             self.item(weather, "Turn off", false, Action::Change(without))?;
-        }
-        Ok(())
-    }
-
-    fn formats(&mut self, to: HMENU, settings: &Settings) -> Result<()> {
-        let formats = self.group(to, "Time format")?;
-        for (hours, label) in [
-            (Hours::Windows, "Use Windows time"),
-            (Hours::Twelve, "12-hour clock"),
-            (Hours::TwentyFour, "24-hour clock"),
-        ] {
-            let mut changed = settings.clone();
-            changed.hours = hours;
-            let on = settings.hours == hours;
-            self.item(formats, label, on, Action::Change(changed))?;
         }
         Ok(())
     }
