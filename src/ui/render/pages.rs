@@ -81,7 +81,11 @@ impl Renderer {
             })?;
         }
         self.weather_row(f, p)?;
-        self.quote(f, p)
+        self.quote(f, p)?;
+        if let Some(event) = f.model.event() {
+            self.event(f, p, event)?;
+        }
+        Ok(())
     }
 
     pub(super) fn quote(&self, f: &Frame, p: Rect) -> Result<()> {

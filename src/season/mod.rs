@@ -1,7 +1,10 @@
 pub mod corner;
+pub mod event;
 pub mod fir;
 pub mod firework;
+pub mod frost;
 pub mod moon;
+pub mod visit;
 
 use crate::features::calendar::{self, Day};
 
