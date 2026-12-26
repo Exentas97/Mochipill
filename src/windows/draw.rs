@@ -17,9 +17,9 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout1,
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory5, IDWriteFontCollection,
+    IDWriteTextLayout1, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -65,6 +65,8 @@ pub struct Canvas {
     pub height: i32,
     factory: ID2D1Factory,
     dwrite: IDWriteFactory,
+    // our own font, carried inside the program
+    own_fonts: Option<IDWriteFontCollection>,
     wic: IWICImagingFactory,
     memory: Memory,
 }
@@ -136,6 +138,8 @@ impl Canvas {
             let icons = [w!("Segoe Fluent Icons"), w!("Segoe MDL2 Assets")];
             let text = [w!("Segoe UI Variable Text"), w!("Segoe UI")];
             let display = [w!("Segoe UI Variable Display"), w!("Segoe UI")];
+            // without it the usual windows font is used
+            let own_fonts = own_fonts(&dwrite).ok();
             let round = factory.CreateStrokeStyle(
                 &D2D1_STROKE_STYLE_PROPERTIES {
                     startCap: D2D1_CAP_STYLE_ROUND,
@@ -152,12 +156,19 @@ impl Canvas {
                 target,
                 round,
                 icon_font: first_installed(&dwrite, &icons)?,
-                text_font: first_installed(&dwrite, &text)?,
-                display_font: first_installed(&dwrite, &display)?,
+                text_font: match own_fonts {
+                    Some(_) => OWN_FONT,
+                    None => first_installed(&dwrite, &text)?,
+                },
+                display_font: match own_fonts {
+                    Some(_) => OWN_FONT,
+                    None => first_installed(&dwrite, &display)?,
+                },
                 width,
                 height,
                 factory,
                 dwrite,
+                own_fonts,
                 wic: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
                 memory: Memory::new(width, height)?,
             })
@@ -321,9 +332,11 @@ impl Canvas {
         spacing: f32,
     ) -> Result<IDWriteTextLayout> {
         unsafe {
+            // only our font is looked up in our own collection
+            let ours = self.own_fonts.as_ref().filter(|_| font == OWN_FONT);
             let format = self.dwrite.CreateTextFormat(
                 font,
-                None::<&IDWriteFontCollection>,
+                ours,
                 weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
@@ -347,6 +360,33 @@ impl Canvas {
             }
             Ok(line)
         }
+    }
+}
+
+const OWN_FONT: PCWSTR = w!("Sour Gummy");
+
+fn own_fonts(dwrite: &IDWriteFactory) -> Result<IDWriteFontCollection> {
+    let files: [&'static [u8]; 3] = [
+        include_bytes!("../fonts/SourGummy-Light.ttf"),
+        include_bytes!("../fonts/SourGummy-Regular.ttf"),
+        include_bytes!("../fonts/SourGummy-SemiBold.ttf"),
+    ];
+    unsafe {
+        let factory: IDWriteFactory5 = dwrite.cast()?;
+        let loader = factory.CreateInMemoryFontFileLoader()?;
+        factory.RegisterFontFileLoader(&loader)?;
+        let builder = factory.CreateFontSetBuilder()?;
+        for bytes in files {
+            let file = loader.CreateInMemoryFontFileReference(
+                &factory,
+                bytes.as_ptr().cast(),
+                bytes.len() as u32,
+                None::<&windows::core::IUnknown>,
+            )?;
+            builder.AddFontFile(&file)?;
+        }
+        let set = builder.CreateFontSet()?;
+        factory.CreateFontCollectionFromFontSet(&set)?.cast()
     }
 }
 
