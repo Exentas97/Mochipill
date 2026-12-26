@@ -50,7 +50,9 @@ pub enum Action {
     Change(Settings),
     ChooseCity,
     UpdateLater,
+    #[cfg(target_os = "windows")]
     Media(Command),
+    #[cfg(target_os = "windows")]
     ForgetClips,
     Quit,
 }
@@ -312,7 +314,9 @@ impl App {
                 self.next_slow_check = 0.0;
             }
             Action::UpdateLater => self.model.update = Update::None,
+            #[cfg(target_os = "windows")]
             Action::Media(command) => self.media.send(command),
+            #[cfg(target_os = "windows")]
             Action::ForgetClips => self.model.forget_clips(),
             Action::ChooseCity => {
                 self.window.ask_for_city();
