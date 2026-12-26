@@ -50,6 +50,8 @@ pub enum Action {
     Change(Settings),
     ChooseCity,
     UpdateLater,
+    Media(Command),
+    ForgetClips,
     Quit,
 }
 
@@ -310,6 +312,8 @@ impl App {
                 self.next_slow_check = 0.0;
             }
             Action::UpdateLater => self.model.update = Update::None,
+            Action::Media(command) => self.media.send(command),
+            Action::ForgetClips => self.model.forget_clips(),
             Action::ChooseCity => {
                 self.window.ask_for_city();
             }

@@ -284,7 +284,7 @@ fn hold_open(held: bool) {
 fn show_menu(hwnd: HWND) {
     let menu = with_app(|app| {
         let update = app.model.update == Update::Ready;
-        Menu::new(&app.model.settings, update).ok()
+        Menu::new(&app.model, update).ok()
     });
     let Some(menu) = menu.flatten() else { return };
     let action = unsafe {
