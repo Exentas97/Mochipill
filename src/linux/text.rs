@@ -2,7 +2,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 use cosmic_text::{
     fontdb, Attrs, AttrsList, CacheKey, CacheKeyFlags, Family, FeatureTag, FontFeatures,
@@ -10,15 +9,8 @@ use cosmic_text::{
 };
 
 pub const ICONS: &str = "Mochipill Icons";
-const FONTS: [&str; 7] = [
-    "Ubuntu Sans",
-    "Ubuntu",
-    "Inter",
-    "Adwaita Sans",
-    "Cantarell",
-    "Noto Sans",
-    "DejaVu Sans",
-];
+// our own font, carried inside the program like on windows
+const OWN_FONT: &str = "Sour Gummy";
 // lines and letters kept before starting over
 const MAX_LINES: usize = 400;
 const MAX_LETTERS: usize = 4000;
@@ -51,6 +43,14 @@ impl Fonts {
         let mut system = FontSystem::new();
         let icons: &[u8] = include_bytes!("icons.ttf");
         system.db_mut().load_font_data(icons.to_vec());
+        let own: [&[u8]; 3] = [
+            include_bytes!("../fonts/SourGummy-Light.ttf"),
+            include_bytes!("../fonts/SourGummy-Regular.ttf"),
+            include_bytes!("../fonts/SourGummy-SemiBold.ttf"),
+        ];
+        for font in own {
+            system.db_mut().load_font_data(font.to_vec());
+        }
         Self {
             system,
             letters: SwashCache::new(),
@@ -58,6 +58,7 @@ impl Fonts {
         }
     }
 
+    #[cfg(test)]
     fn has(&self, name: &str) -> bool {
         let named = |face: &fontdb::FaceInfo| face.families.iter().any(|(n, _)| n == name);
         self.system.db().faces().any(named)
@@ -119,12 +120,8 @@ fn with<T>(run: impl FnOnce(&mut Fonts) -> T) -> T {
     OPEN.with_borrow_mut(|fonts| run(fonts.get_or_insert_with(Fonts::load)))
 }
 
-// the font of the desktop, or the nicest one there is
 pub fn usual_font() -> &'static str {
-    static FOUND: OnceLock<&str> = OnceLock::new();
-    FOUND.get_or_init(|| {
-        with(|fonts| FONTS.into_iter().find(|name| fonts.has(name))).unwrap_or("sans-serif")
-    })
+    OWN_FONT
 }
 
 pub fn shape(font: &'static str, text: &str, size: f32, weight: u16, spacing: f32) -> Rc<Shaped> {
@@ -210,6 +207,19 @@ pub fn each_pixel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_comes_from_our_own_font() {
+        with(|fonts| {
+            for weight in [300, 400, 600] {
+                let line = (usual_font(), "Mochi".to_owned(), 20f32.to_bits(), weight, 0);
+                let shaped = fonts.shape(&line);
+                let used = fonts.system.db().face(shaped.glyphs[0].font_id).unwrap();
+                assert_eq!(used.families[0].0, OWN_FONT);
+                assert_eq!(used.weight.0, weight);
+            }
+        });
+    }
 
     #[test]
     fn icons_come_from_our_own_font() {
