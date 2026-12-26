@@ -22,7 +22,10 @@ fail() {
 }
 shot() { import -window root "$shots/$1.png"; }
 # the colour of one place on the screen, from 0 to 255
-light() { import -window root -crop "${3:-1}x${4:-1}+$1+$2" -scale 1x1! -depth 8 -format '%[fx:int(255*(r+g+b)/3)]' info:; }
+light() {
+    import -window root -crop "${3:-1}x${4:-1}+$1+$2" +repage miff:- |
+        convert - -scale 1x1! -depth 8 -format '%[fx:int(255*(r+g+b)/3)]' info:
+}
 
 started=()
 trap 'kill "${started[@]}" 2>/dev/null || true' EXIT
