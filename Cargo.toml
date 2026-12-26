@@ -1,6 +1,6 @@
 [package]
 name = "mochipill"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.75"
 description = "A soft, bouncy Dynamic Island-style widget for Windows and Linux, written in pure Rust"

@@ -6,6 +6,21 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- Snow in December, January and February. It falls behind the text, piles up on the
+  island and hangs from it as icicles. Sweep it off with the mouse.
+- Visitors on the home page from 24 to 30 December, a countdown on New Year's Eve
+  and a greeting on New Year's Day.
+- On Windows, the right-click menu plays, pauses and skips songs on the player page,
+  and clears the copied texts on the clipboard page.
+
+### Changed
+
+- All text is in a new, rounder font, Sour Gummy, which comes with the app.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
@@ -91,6 +106,7 @@ First version.
 - Hides while a full-screen app is in front.
 - *Start with Windows* and *Quit* in the right-click menu.
 
-[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.2.0...main
+[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.3.0...main
+[0.3.0]: https://github.com/Exentas97/Mochipill/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Exentas97/Mochipill/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Exentas97/Mochipill/releases/tag/v0.1.0

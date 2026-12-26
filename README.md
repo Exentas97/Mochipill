@@ -63,7 +63,10 @@ It starts by itself the next time you sign in. On other distributions, make
 - **Click the cover** in the player to open the app the music comes from.
 - **Scroll** to change the volume, or drag the bar when it shows.
 - **Right-click** to choose your city for the weather, to quit, or to put off an
-  update. Everything else is on from the start, there is nothing to set up.
+  update. On Windows it also plays, pauses and skips songs on the player page, and
+  clears the copied texts on the clipboard page. Everything else is on from the
+  start, there is nothing to set up.
+- **Sweep the snow** off the closed pill with the mouse in winter.
 - **Notifications** from other apps are only read on your computer. Windows Settings,
   under Privacy, can stop apps from reading them.
 
