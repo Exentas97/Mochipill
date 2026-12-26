@@ -18,6 +18,7 @@ install -Dm644 installer/mochipill.desktop "$root/usr/share/applications/mochipi
 install -Dm644 installer/mochipill.desktop "$root/etc/xdg/autostart/mochipill.desktop"
 install -Dm644 LICENSE "$root/usr/share/doc/mochipill/copyright"
 install -Dm644 src/linux/icons-LICENSE.txt "$root/usr/share/doc/mochipill/icons-LICENSE.txt"
+install -Dm644 src/fonts/OFL.txt "$root/usr/share/doc/mochipill/font-LICENSE.txt"
 
 mkdir "$root/DEBIAN"
 echo /etc/xdg/autostart/mochipill.desktop > "$root/DEBIAN/conffiles"

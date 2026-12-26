@@ -42,6 +42,7 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "mochipill.exe"; Flags: ignoreversion
 Source: "mochipill.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\src\fonts\OFL.txt"; DestDir: "{app}"; DestName: "font-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Mochipill"; Filename: "{app}\mochipill.exe"; IconFilename: "{app}\mochipill.ico"

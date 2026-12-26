@@ -135,7 +135,8 @@ and see [CHANGELOG.md](CHANGELOG.md) for what is new.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The font, Sour Gummy, is under the
+[SIL Open Font License](src/fonts/OFL.txt).
 
 Mochipill is an independent project and is not affiliated with Apple,
 Spotify, YouTube, Netflix, Discord or Steam. Their names and logos are trademarks of their owners.
