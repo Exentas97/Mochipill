@@ -6,6 +6,8 @@ use crate::features::sensors::Readings;
 use crate::features::timer::Timer;
 use crate::features::weather::Weather;
 use crate::platform::power::Power;
+use crate::season::event::Event;
+use crate::season::frost;
 use crate::season::Season;
 use crate::settings::Settings;
 use crate::ui::layout::{self, Rect, Room};
@@ -574,12 +576,17 @@ impl Model {
         } else {
             0.0
         };
+        let event = if self.event().is_some() {
+            layout::EVENT
+        } else {
+            0.0
+        };
         Room {
             clock: layout::USUAL.clock + battery + seconds,
             note: self.note_width.unwrap_or(layout::USUAL.note),
             rows: self.system_rows().len() as f32,
             clips: self.clips.len() as f32,
-            home: weather + quote,
+            home: weather + quote + event,
             game: self.game_width(),
         }
     }
@@ -778,6 +785,16 @@ impl Model {
         on.then(|| Season::on(self.today)).flatten()
     }
 
+    pub fn event(&self) -> Option<Event> {
+        let on = self.settings.seasons;
+        on.then(|| Event::on(self.today)).flatten()
+    }
+
+    // snow is falling on the small pill
+    pub fn frosty(&self) -> bool {
+        self.settings.seasons && frost::is_winter(self.today.month)
+    }
+
     pub fn greet(&mut self, hour: i32, now: f64) {
         let (sign, text) = match hour {
             5..=11 => (Sign::Sun, "Good morning"),
@@ -811,6 +828,10 @@ impl Model {
     }
 
     pub fn scene(&self) -> Option<Scene> {
+        // it always snows on the home page at Christmas
+        if self.season() == Some(Season::Christmas) {
+            return Some(Scene::Snow);
+        }
         let weather = self.weather.filter(|_| self.settings.effects);
         weather.and_then(Scene::of)
     }
@@ -1397,6 +1418,30 @@ mod tests {
         m.settings.fahrenheit = true;
         assert_eq!(m.weather_text(), "31\u{b0}  Snow");
         assert!(m.room().home > 0.0);
+    }
+
+    #[test]
+    fn the_last_days_of_the_year_get_room_of_their_own() {
+        let day = |month, day| Day {
+            year: 2026,
+            month,
+            day,
+        };
+        let mut m = Model::default();
+        m.settings.quote = false;
+        m.set_today(day(12, 25), 0.0);
+        assert_eq!(m.scene(), Some(Scene::Snow));
+        assert_eq!(
+            (m.event(), m.room().home),
+            (Some(Event::Snowman), layout::EVENT)
+        );
+        m.set_today(day(12, 28), 1.0);
+        assert_eq!((m.event(), m.scene()), (Some(Event::Penguin), None));
+        m.set_today(day(12, 23), 2.0);
+        assert_eq!((m.event(), m.room().home), (None, 0.0));
+        m.set_today(day(12, 25), 3.0);
+        m.settings.seasons = false;
+        assert_eq!((m.event(), m.room().home), (None, 0.0));
     }
 
     #[test]

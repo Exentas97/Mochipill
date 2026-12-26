@@ -1,5 +1,6 @@
 // one file for each thing that is drawn, they all belong to the renderer below
 mod decor;
+mod events;
 mod glass;
 mod pages;
 mod paint;
@@ -33,9 +34,12 @@ use crate::platform::draw::{
 };
 use crate::platform::system;
 use crate::season::corner;
+use crate::season::event::Event;
 use crate::season::fir;
 use crate::season::firework;
+use crate::season::frost;
 use crate::season::moon;
+use crate::season::visit;
 use crate::season::Season;
 use crate::settings::ClockStyle;
 use crate::ui::anim::{arrive, ease};
@@ -224,6 +228,10 @@ pub struct Renderer {
     logo_changed: f64,
     wording: [Wording; 12],
     now: f64,
+    // when the home page opened, so a visitor always starts from the edge
+    visit_since: Option<f64>,
+    // the snow on the small pill, kept while it is open
+    heap: frost::Heap,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
     // instead of the usual font, while drawing the clock
@@ -256,6 +264,8 @@ impl Renderer {
             corner: None,
             wording: Default::default(),
             now: 0.0,
+            visit_since: None,
+            heap: frost::Heap::default(),
             title_scroll: Cell::new(0.0),
             title_overflow: Cell::new(0.0),
             face: Cell::new(None),
@@ -284,6 +294,20 @@ impl Renderer {
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
         self.now = frame.now;
+        if frame.model.frosty() {
+            let pill = layout::pill(frame.top, frame.width, frame.height);
+            // the strip above the pill, so sweeping does not open it
+            let cursor = frame
+                .pointer
+                .filter(|&(_, y)| frame.open == 0.0 && y <= pill.y + 1.0 && y >= pill.y - 14.0);
+            let along = cursor.map(|(x, _)| (x - pill.x) / pill.w);
+            self.heap.step(frame.now, along);
+        }
+        if frame.view == View::Dashboard {
+            self.visit_since.get_or_insert(frame.now);
+        } else {
+            self.visit_since = None;
+        }
         self.update_cover(frame);
         self.update_logo(frame);
         self.update_wording(frame);
@@ -334,7 +358,8 @@ impl Renderer {
             drawn?;
         }
         self.hairline(pill, radius, f.glass)?;
-        self.moving_edge(f, pill, radius)
+        self.moving_edge(f, pill, radius)?;
+        self.frost(f, pill, radius)
     }
 
     fn contents(&self, f: &Frame, pill: Rect, old: f32, new: f32) -> Result<()> {

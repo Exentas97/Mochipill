@@ -22,7 +22,10 @@ fail() {
 }
 shot() { import -window root "$shots/$1.png"; }
 # the colour of one place on the screen, from 0 to 255
-light() { import -window root -crop "1x1+$1+$2" -depth 8 -format '%[fx:int(255*(r+g+b)/3)]' info:; }
+light() {
+    import -window root -crop "${3:-1}x${4:-1}+$1+$2" +repage miff:- |
+        convert - -scale 1x1! -depth 8 -format '%[fx:int(255*(r+g+b)/3)]' info:
+}
 
 started=()
 trap 'kill "${started[@]}" 2>/dev/null || true' EXIT
@@ -44,7 +47,8 @@ started+=("$island")
 sleep 3
 kill -0 "$island" || fail "it stopped"
 shot clock
-[ "$(light 640 20)" -lt 90 ] || fail "no dark pill at the top"
+# average a small strip inside the top of the pill so a falling snowflake cannot trip it
+[ "$(light 632 14 16 6)" -lt 90 ] || fail "no dark pill at the top"
 [ "$(light 300 20)" -gt 90 ] || fail "something covers the screen next to it"
 
 # only one at a time
@@ -98,10 +102,10 @@ sleep 2
 xterm -bg white -fullscreen & film=$!
 sleep 3
 shot full-screen
-[ "$(light 640 20)" -gt 200 ] || fail "it stays in front of a full screen window"
+[ "$(light 632 14 16 6)" -gt 200 ] || fail "it stays in front of a full screen window"
 kill "$film"
 sleep 3
-[ "$(light 640 20)" -lt 90 ] || fail "it did not come back"
+[ "$(light 632 14 16 6)" -lt 90 ] || fail "it did not come back"
 
 # games get a small bar with numbers
 xterm -name somegame -bg white -fullscreen & game=$!
