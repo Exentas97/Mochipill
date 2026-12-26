@@ -330,6 +330,9 @@ impl Renderer {
         self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
         self.corner(f, pill, radius)?;
+        if f.view != View::Connected {
+            self.snow_inside(f, pill, radius)?;
+        }
         let from = layout::target(f.from, f.model.room());
         let (old, new) = layout::roll(f.from, f.to, f.leaving);
         if f.view == View::Connected {

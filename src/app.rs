@@ -28,6 +28,8 @@ const CLIPBOARD_TRIES: u32 = 10;
 const JUST_SIGNED_IN: f64 = 180.0;
 pub const IDLE_WAIT: u32 = 200;
 const BARS_WAIT: u32 = 33;
+// snow moves less than a pixel in this time
+const SNOW_WAIT: u32 = 50;
 const POINTER_WAIT: u32 = 50;
 
 #[derive(Clone)]
@@ -445,7 +447,6 @@ impl App {
             self.window.beep();
         }
         let timing = self.model.timer.is_running();
-        // as often as the sound bars, which is enough for falling snow
         let snow = self.model.frosty() && layout::is_small(view) && !self.model.gaming;
         let colours = self.model.settings.moving_edge;
         let live = colours
@@ -470,7 +471,8 @@ impl App {
         Ok(match () {
             () if !on_screen => Some(IDLE_WAIT),
             () if moving || self.dirty => None,
-            () if bars || colours || snow => Some(BARS_WAIT),
+            () if bars || colours => Some(BARS_WAIT),
+            () if snow => Some(SNOW_WAIT),
             () if timing && !self.model.pointer_inside() => Some(IDLE_WAIT),
             () if live => Some(POINTER_WAIT),
             () => Some(IDLE_WAIT.min(next_clock)),

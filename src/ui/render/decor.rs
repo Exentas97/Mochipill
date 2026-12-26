@@ -1,5 +1,8 @@
 use super::*;
 
+const FLAKE: Color = [0.93, 0.97, 1.0, 1.0];
+const ICE: Color = [0.66, 0.86, 1.0, 1.0];
+
 impl Renderer {
     pub(super) fn update_corner(&mut self, f: &Frame) -> Result<()> {
         let season = f.season.filter(|_| f.corner > 0.0);
@@ -41,8 +44,6 @@ impl Renderer {
 
     // snow piled on a small pill, icicles under it, and weather around them
     pub(super) fn frost(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        const SNOW: Color = [0.93, 0.97, 1.0, 1.0];
-        const ICE: Color = [0.66, 0.86, 1.0, 1.0];
         if f.view == View::Game || !f.model.frosty() {
             return Ok(());
         }
@@ -82,15 +83,14 @@ impl Renderer {
                 self.soft_polygon(&icicle, &ice, 0.6)?;
             }
         }
-        // frost caught low in the two ends
-        // not over the cover of a song or a logo
+        // frost caught low in the two ends, not over the cover of a song or a logo
         let ends = [(0.07, 0.70, 1.2), (0.12, 0.86, 0.8), (0.93, 0.74, 1.0)];
         for (x, y, size) in ends.into_iter().filter(|_| f.view == View::Clock) {
             let at = (pill.x + pill.w * x, pill.y + pill.h * y);
             let r = Rect::new(at.0 - size, at.1 - size, size * 2.0, size * 2.0);
-            self.fill(r, size, SNOW, 0.8 * o)?;
+            self.fill(r, size, FLAKE, 0.8 * o)?;
         }
-        self.snowfall(f, pill, radius, o, ice_level)
+        self.snowfall(pill, o, ice_level)
     }
 
     // the same snow as on the small pill, zoomed with the big one, without ice
@@ -110,102 +110,128 @@ impl Renderer {
         self.heap(f, pill, radius, o, grow)
     }
 
-    // the part of the winter that moves
-    fn snowfall(&self, f: &Frame, pill: Rect, radius: f32, o: f32, ice_level: f32) -> Result<()> {
-        const SNOW: Color = [0.93, 0.97, 1.0, 1.0];
-        const ICE: Color = [0.66, 0.86, 1.0, 1.0];
-        // from 0 to 1 again and again
-        let turn =
-            |speed: f32, from: f32| (f.now * f64::from(speed) + f64::from(from)).fract() as f32;
-        let flake = |x: f32, y: f32, size: f32, opacity: f32| {
-            let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-            self.fill(r, size, SNOW, opacity)
-        };
-        // falls through the pill, thin enough to read through
+    // falls inside a small pill, behind the words so they stay easy to read
+    pub(super) fn snow_inside(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
+        // speed, size and strength, from far away to close by
+        const DEPTHS: [(f32, f32, f32); 3] =
+            [(0.13, 0.55, 0.3), (0.2, 0.85, 0.5), (0.29, 1.25, 0.8)];
+        let o = f.opacity * (1.0 - f.open * 4.0).max(0.0);
+        if o <= 0.0 || f.view == View::Game || !f.model.frosty() {
+            return Ok(());
+        }
         self.inside(pill, radius, || {
-            for i in 0..16 {
-                let t = turn(0.18 + 0.2 * random(i + 300), random(i + 400));
-                let sway = (t * 9.0 + i as f32).sin() * 3.0;
-                let x = pill.x + pill.w * random(i + 500) + sway;
-                let y = pill.y + pill.h * t;
-                flake(x, y, 0.7 + 0.9 * random(i + 600), 0.75 * o)?;
+            for (depth, (speed, size, strength)) in DEPTHS.into_iter().enumerate() {
+                let brush = self.brush(FLAKE, strength * o)?;
+                for i in 0..6 {
+                    let seed = 300 + 40 * depth as u32 + i;
+                    let t = self.turn(speed + 0.05 * random(seed), random(seed + 200));
+                    let sway = (t * 7.0 + i as f32 * 2.0).sin() * 1.6 * size;
+                    let x = pill.x + pill.w * (i as f32 + random(seed + 400)) / 6.0 + sway;
+                    // in and out of sight before it starts over
+                    let y = pill.y - 2.0 + (pill.h + 4.0) * t;
+                    self.speck((x, y), size, &brush);
+                }
             }
             Ok(())
-        })?;
-        // and on past it
+        })
+    }
+
+    // from 0 to 1 again and again
+    fn turn(&self, speed: f32, from: f32) -> f32 {
+        (self.now * f64::from(speed) + f64::from(from)).fract() as f32
+    }
+
+    fn speck(&self, (x, y): (f32, f32), size: f32, brush: &ID2D1SolidColorBrush) {
+        let spot = D2D1_ELLIPSE {
+            point: point(x, y),
+            radiusX: size,
+            radiusY: size,
+        };
+        unsafe { self.canvas.target.FillEllipse(&spot, brush) };
+    }
+
+    // what falls on past the pill, and drips from the ice
+    fn snowfall(&self, pill: Rect, o: f32, ice_level: f32) -> Result<()> {
         let bottom = pill.y + pill.h;
-        for i in 0..10 {
-            let t = turn(0.25 + 0.2 * random(i + 700), random(i + 800));
-            let sway = (t * 7.0 + i as f32).sin() * 4.0;
+        let flakes = self.brush(FLAKE, 1.0)?;
+        for i in 0..8 {
+            let t = self.turn(0.22 + 0.16 * random(i + 700), random(i + 800));
+            let sway = (t * 6.0 + i as f32).sin() * 4.0;
             let x = pill.x + 8.0 + (pill.w - 16.0) * random(i + 900) + sway;
-            flake(
-                x,
-                bottom + 26.0 * t,
-                0.8 + 0.8 * random(i + 950),
-                o * (1.0 - t),
-            )?;
+            unsafe { flakes.SetOpacity(0.9 * o * (t * 6.0).min(1.0) * (1.0 - t)) };
+            let size = 0.7 + 0.8 * random(i + 950);
+            self.speck((x, bottom + 26.0 * t), size, &flakes);
+        }
+        if ice_level <= 0.0 {
+            return Ok(());
         }
         // drops gather at the tip of an icicle, then let go
-        for (i, (at, long)) in frost::ICICLES
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| i % 2 == 1 && ice_level > 0.0)
-        {
-            let t = turn(0.4, i as f32 * 0.29);
+        let drops = self.brush(ICE, 1.0)?;
+        for (i, (at, long)) in frost::ICICLES.into_iter().enumerate().skip(1).step_by(2) {
+            let t = self.turn(0.4, i as f32 * 0.29);
             let grown = (t / 0.6).min(1.0);
             let fallen = ((t - 0.6) / 0.4).max(0.0);
-            let size = 0.6 + 1.2 * grown;
-            let x = pill.x + pill.w * at;
+            unsafe { drops.SetOpacity(o * ice_level * grown * (1.0 - fallen)) };
             let y = bottom - 1.0 + long + 18.0 * fallen * fallen;
-            let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-            self.fill(r, size, ICE, o * ice_level * (1.0 - fallen))?;
+            self.speck((pill.x + pill.w * at, y), 0.6 + 1.2 * grown, &drops);
         }
         Ok(())
     }
 
     // the snow lying on the pill, following its round ends
     fn heap(&self, f: &Frame, pill: Rect, radius: f32, o: f32, grow: f32) -> Result<()> {
-        const SNOW: Color = [0.95, 0.98, 1.0, 1.0];
-        const SHADE: Color = [0.70, 0.83, 0.98, 1.0];
-        let base = |t: f32| {
-            let x = t * pill.w;
-            let near = x.min(pill.w - x).min(radius);
-            let drop = radius - (radius * radius - (radius - near).powi(2)).max(0.0).sqrt();
-            pill.y + drop + 0.8
-        };
-        // thinner over the ends, where it would slide off
-        let thick = |t: f32| (t.min(1.0 - t) * 7.0).min(1.0);
-        let shape = |tall: f32| {
-            let top = (0..frost::COLUMNS).map(|i| {
-                let t = frost::place(i);
-                point(
-                    pill.x + pill.w * t,
-                    base(t) - self.heap.height(i) * thick(t) * tall * grow,
-                )
-            });
-            let under = (0..frost::COLUMNS).rev().map(|i| {
-                let t = frost::place(i);
-                point(pill.x + pill.w * t, base(t))
-            });
-            top.chain(under).collect::<Vec<_>>()
-        };
-        if (0..frost::COLUMNS).any(|i| self.heap.height(i) > 0.3) {
-            self.soft_polygon(&shape(1.0), &self.brush(SNOW, o)?, 0.8)?;
-            // a bluer underside gives it some body
-            self.soft_polygon(&shape(0.4), &self.brush(SHADE, 0.8 * o)?, 0.5)?;
+        const WHITE: Color = [0.97, 0.985, 1.0, 1.0];
+        const SOFT_BLUE: Color = [0.76, 0.86, 0.97, 1.0];
+        const SHADE: Color = [0.64, 0.78, 0.95, 1.0];
+        const POINTS: usize = 72;
+        // it would slide off where the ends get steep
+        let start = 0.2 * radius;
+        let spots: Vec<_> = (0..POINTS)
+            .map(|i| {
+                // close together at the ends, where it bends
+                let turn = i as f32 / (POINTS - 1) as f32 * std::f32::consts::PI;
+                let x = start + (pill.w - 2.0 * start) * (1.0 - turn.cos()) / 2.0;
+                let end = x.min(pill.w - x);
+                let near = end.min(radius);
+                let drop = radius - (radius * radius - (radius - near).powi(2)).max(0.0).sqrt();
+                let thick = ease((end - start) / radius);
+                let high = self.heap.height_at(x / pill.w) * thick * grow;
+                (pill.x + x, pill.y + drop + 0.6, high)
+            })
+            .collect();
+        if spots.iter().any(|spot| spot.2 > 0.3) {
+            let top = spots.iter().map(|&(x, y, high)| point(x, y - high));
+            let under = spots.iter().rev().map(|&(x, y, _)| point(x, y));
+            let shape = self
+                .canvas
+                .path(&top.chain(under).collect::<Vec<_>>(), true)?;
+            // white on top, and bluer where it lies on the glass
+            let (high, low) = (8.5 * grow, 1.0 + 0.3 * radius);
+            let glass = high / (high + low);
+            let shades = [
+                (0.0, WHITE),
+                (0.45 * glass, WHITE),
+                (glass, SOFT_BLUE),
+                (1.0, SHADE),
+            ];
+            let down = (point(0.0, pill.y - high), point(0.0, pill.y + low));
+            let snow = self.fade_between(&shades, down, o)?;
+            unsafe {
+                let target = &self.canvas.target;
+                target.FillGeometry(&shape, &snow, None);
+                target.DrawGeometry(&shape, &snow, 0.8, &self.canvas.round);
+            }
         }
         // what was just swept off flies and falls
         for i in (0..frost::COLUMNS).step_by(2) {
             let Some(age) = self.heap.falling(i, f.now) else {
                 continue;
             };
-            let t = frost::place(i);
             let side = random(i as u32 + 1200) * 2.0 - 1.0;
-            let x = pill.x + pill.w * t + side * 12.0 * age;
-            let y = base(t) - 6.0 * (1.0 - age) + 22.0 * age * age;
+            let x = pill.x + pill.w * frost::place(i) + side * 12.0 * age;
+            let y = pill.y - 6.0 * (1.0 - age) + 22.0 * age * age;
             let size = 1.0 + random(i as u32 + 1300);
-            let r = Rect::new(x - size, y - size, size * 2.0, size * 2.0);
-            self.fill(r, size, SNOW, o * (1.0 - age))?;
+            self.speck((x, y), size, &self.brush(FLAKE, o * (1.0 - age))?);
         }
         Ok(())
     }

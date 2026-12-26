@@ -69,6 +69,15 @@ impl Heap {
         depth * (7.8 + 1.1 * waves)
     }
 
+    // between two columns too, `along` is 0 at the left end and 1 at the right
+    pub fn height_at(&self, along: f32) -> f32 {
+        let at = along.clamp(0.0, 1.0) * (COLUMNS - 1) as f32;
+        let (left, part) = (at.floor(), at.fract());
+        let left = left as usize;
+        let right = (left + 1).min(COLUMNS - 1);
+        self.height(left) * (1.0 - part) + self.height(right) * part
+    }
+
     // 0 to 1 while the snow swept off this column is still falling
     pub fn falling(&self, i: usize, now: f64) -> Option<f32> {
         let age = (now - self.swept[i]) / PUFF;
@@ -110,6 +119,9 @@ mod tests {
             heap.step(f64::from(second), None);
         }
         assert!((0..COLUMNS).all(|i| (5.0..10.0).contains(&heap.height(i))));
+        let (left, right) = (heap.height(20), heap.height(21));
+        let between = heap.height_at((place(20) + place(21)) / 2.0);
+        assert!((between - (left + right) / 2.0).abs() < 0.01);
         heap.step(50.1, Some(0.2));
         heap.step(50.2, Some(0.8));
         assert_eq!(heap.height(COLUMNS / 2), 0.0, "all of the stroke");
