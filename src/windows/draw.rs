@@ -332,8 +332,10 @@ impl Canvas {
         spacing: f32,
     ) -> Result<IDWriteTextLayout> {
         unsafe {
-            // only our font is looked up in our own collection
-            let ours = self.own_fonts.as_ref().filter(|_| font == OWN_FONT);
+            // only our font is looked up in our own collection. by its name, because
+            // the same words can be in two places in memory
+            let is_ours = font.as_wide() == OWN_FONT.as_wide();
+            let ours = self.own_fonts.as_ref().filter(|_| is_ours);
             let format = self.dwrite.CreateTextFormat(
                 font,
                 ours,
@@ -409,5 +411,31 @@ fn pixel_format() -> D2D1_PIXEL_FORMAT {
     D2D1_PIXEL_FORMAT {
         format: DXGI_FORMAT_B8G8R8A8_UNORM,
         alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    #[test]
+    fn text_comes_from_our_own_font() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let canvas = Canvas::new(64, 64, 96.0).unwrap();
+        let width = |font| {
+            let (room, left) = ((400.0, 40.0), DWRITE_TEXT_ALIGNMENT_LEADING);
+            let weight = DWRITE_FONT_WEIGHT_NORMAL;
+            let line = canvas.line(font, "Mochipill", room, 20.0, weight, left, 0.0);
+            let mut size = DWRITE_TEXT_METRICS::default();
+            unsafe { line.unwrap().GetMetrics(&mut size).unwrap() };
+            size.width
+        };
+        // another copy of the name, like the one the renderer may get
+        let name: Vec<u16> = "Sour Gummy\0".encode_utf16().collect();
+        let ours = width(PCWSTR(name.as_ptr()));
+        assert_ne!(ours, width(w!("No Such Font")));
+        assert_eq!(ours, width(canvas.text_font));
+        assert_eq!(ours, width(canvas.display_font));
     }
 }
