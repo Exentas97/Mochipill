@@ -6,6 +6,23 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Added
+
+- A winter picture at the bottom of the home page on Windows, with a snowman, a tree
+  and lanterns under a cold blue sky.
+
+### Changed
+
+- The visitors at the end of December are gone. On Linux the snowman stays.
+- The weather is only in the right-click menu of the clock, the music pill and the
+  home page.
+
+### Fixed
+
+- The player stays open while a browser tab loads the next song.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
@@ -106,7 +123,8 @@ First version.
 - Hides while a full-screen app is in front.
 - *Start with Windows* and *Quit* in the right-click menu.
 
-[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.3.0...main
+[Unreleased]: https://github.com/Exentas97/Mochipill/compare/v0.4.0...main
+[0.4.0]: https://github.com/Exentas97/Mochipill/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Exentas97/Mochipill/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Exentas97/Mochipill/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Exentas97/Mochipill/releases/tag/v0.1.0
