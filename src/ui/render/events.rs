@@ -35,15 +35,13 @@ impl Renderer {
                 let line = Rect::new(p.x, top + 18.0, p.w, 28.0);
                 self.text(&words, line, 19.0, BOLD, CENTER, YELLOW, o)
             }
-            Event::Snowman => self.snowman(f, p, ground - 37.0),
-            _ => {
-                self.snowman(f, p, ground - 37.0)?;
-                self.visitor(f, p, event, ground, o)
-            }
+            // no visitors and no gift, only the snowman
+            _ => self.snowman(f, p, ground - 37.0),
         }
     }
 
     // someone walks in, puts something down, says hello and leaves
+    #[allow(dead_code)]
     fn visitor(&self, f: &Frame, p: Rect, event: Event, ground: f32, o: f32) -> Result<()> {
         let now = visit::moment(self.visit_since.map_or(0.0, |since| f.now - since));
         let stop = p.x + p.w - 112.0;
