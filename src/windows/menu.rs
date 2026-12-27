@@ -28,12 +28,22 @@ impl Menu {
             menu.item(main, "Update later", false, Action::UpdateLater)?;
             menu.line(main)?;
         }
+        // every page gets only what belongs to it
         match model.view() {
-            View::Player => menu.player(main, model.is_playing())?,
-            View::Clipboard => menu.item(main, "Clear copied texts", false, Action::ForgetClips)?,
-            _ => menu.weather(main, settings)?,
+            View::Player => {
+                menu.player(main, model.is_playing())?;
+                menu.line(main)?;
+            }
+            View::Clipboard => {
+                menu.item(main, "Clear copied texts", false, Action::ForgetClips)?;
+                menu.line(main)?;
+            }
+            View::Clock | View::Media | View::Dashboard => {
+                menu.weather(main, settings)?;
+                menu.line(main)?;
+            }
+            _ => {}
         }
-        menu.line(main)?;
         menu.item(main, "Quit", false, Action::Quit)?;
         Ok(menu)
     }
