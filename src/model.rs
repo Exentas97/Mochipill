@@ -1297,7 +1297,7 @@ mod tests {
         m.set_media(named("Two", true), 1.8);
         assert_eq!(m.view(), View::Player);
         assert_eq!(m.media.as_ref().unwrap().title, "Two");
-        assert!(!m.waiting());
+        assert!(m.media_drop_at.is_none());
 
         // if nothing ever comes back, it closes after the hold
         m.skipping(5.0);
