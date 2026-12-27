@@ -140,12 +140,6 @@ impl Renderer {
     // on the page, so it stays whole while the page zooms
     #[cfg(windows)]
     pub(super) fn winter(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        // where the painting is inside the file, as shares of its size
-        const LEFT: f32 = 6.0 / 1672.0;
-        const RIGHT: f32 = 1670.0 / 1672.0;
-        const HIGH: f32 = 263.0 / 941.0;
-        // its snow is solid down to here, so it can end at the edge of the pill
-        const LOW: f32 = 905.0 / 941.0;
         // speed, size and strength, the same as on the small pill
         const DEPTHS: [(f32, f32, f32); 3] =
             [(0.13, 0.55, 0.3), (0.2, 0.85, 0.5), (0.29, 1.25, 0.8)];
@@ -154,15 +148,10 @@ impl Renderer {
         let Some(picture) = self.winter.as_ref().filter(|_| o > 0.0) else {
             return Ok(());
         };
-        let h = pill.w * (642.0 / 1664.0);
-        let area = Rect::new(pill.x, pill.y + pill.h - h, pill.w, h);
         let size = unsafe { picture.GetSize() };
-        let from = D2D_RECT_F {
-            left: size.width * LEFT,
-            top: size.height * HIGH,
-            right: size.width * RIGHT,
-            bottom: size.height * LOW,
-        };
+        // its snow is solid at the bottom, so it ends at the edge of the pill
+        let h = pill.w * size.height / size.width;
+        let area = Rect::new(pill.x, pill.y + pill.h - h, pill.w, h);
         self.inside(pill, radius, || {
             unsafe {
                 self.canvas.target.DrawBitmap(
@@ -170,7 +159,7 @@ impl Renderer {
                     Some(&rect(area)),
                     o,
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                    Some(&from),
+                    None,
                 );
             }
             for (depth, (speed, size, strength)) in DEPTHS.into_iter().enumerate() {

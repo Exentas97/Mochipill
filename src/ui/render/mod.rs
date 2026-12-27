@@ -324,8 +324,19 @@ impl Renderer {
         }
         #[cfg(windows)]
         if self.winter.is_none() && frame.model.winter_picture() {
-            let file = include_bytes!("../../assets/Winter.png");
-            let (w, h, pixels) = self.canvas.decode(file, 480.0)?;
+            // a jpeg and its mask are far smaller than one png
+            let (colours, mask) = (
+                include_bytes!("../../assets/winter.jpg"),
+                include_bytes!("../../assets/winter-mask.png"),
+            );
+            let (w, h, mut pixels) = self.canvas.decode(colours, f32::MAX)?;
+            let (_, _, mask) = self.canvas.decode(mask, f32::MAX)?;
+            for (pixel, mask) in pixels.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+                let seen = u16::from(mask[0]);
+                for part in pixel {
+                    *part = (u16::from(*part) * seen / 255) as u8;
+                }
+            }
             self.winter = Some(self.canvas.bitmap(w, h, &pixels)?);
         }
         self.canvas.begin()?;
