@@ -1285,6 +1285,7 @@ mod tests {
             song(playing).map(|m| Media { title, ..m })
         };
         let mut m = Model::default();
+        m.set_pointer(true, 0.0);
         m.expand();
         m.set_media(named("One", true), 0.0);
         m.turn_to(View::Player);
