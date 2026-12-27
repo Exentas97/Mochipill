@@ -448,7 +448,8 @@ impl Model {
                     self.media_drop_at = Some(self.media_hold_until);
                     return;
                 }
-                if ending {
+                // only once, or the end of the same song would hold it again and again
+                if ending && self.media_drop_at.is_none() {
                     let until = now + MEDIA_HOLD;
                     self.media_hold_until = until;
                     self.media_drop_at = Some(until);
@@ -1317,13 +1318,25 @@ mod tests {
             sampled_at: 10.0,
             ..Media::default()
         });
-        m.set_media(ending, 10.0);
+        m.set_media(ending.clone(), 10.0);
         m.turn_to(View::Player);
         m.set_media(None, 10.5);
         assert_eq!(m.view(), View::Player);
         m.set_media(named("Four", true), 11.2);
         assert_eq!(m.view(), View::Player);
         assert_eq!(m.media.as_ref().unwrap().title, "Four");
+
+        // but not longer than once, however often it hears that nothing plays
+        let ending = ending.map(|m| Media {
+            sampled_at: 20.0,
+            ..m
+        });
+        m.set_media(ending, 20.0);
+        m.set_media(None, 20.5);
+        m.set_media(None, 22.0);
+        assert!(m.media.is_some());
+        m.set_media(None, 24.6);
+        assert!(m.media.is_none());
     }
 
     #[test]
