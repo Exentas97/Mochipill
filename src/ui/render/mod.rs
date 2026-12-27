@@ -343,6 +343,8 @@ impl Renderer {
         self.glow(f, pill, radius)?;
         self.corner(f, pill, radius)?;
         self.winter_glass(f, pill, radius)?;
+        #[cfg(windows)]
+        self.winter(f, pill, radius)?;
         if f.view != View::Connected {
             self.snow_inside(f, pill, radius)?;
         }

@@ -136,9 +136,10 @@ impl Renderer {
         })
     }
 
-    // the winter picture, with the small pill's snow falling over it and nowhere else
+    // the winter picture, with some snow falling over it. it lies on the pill and not
+    // on the page, so it stays whole while the page zooms
     #[cfg(windows)]
-    pub(super) fn winter(&self, f: &Frame, p: Rect) -> Result<()> {
+    pub(super) fn winter(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
         // where the painting is inside the file, as shares of its size
         const LEFT: f32 = 6.0 / 1672.0;
         const RIGHT: f32 = 1670.0 / 1672.0;
@@ -147,14 +148,13 @@ impl Renderer {
         // speed, size and strength, the same as on the small pill
         const DEPTHS: [(f32, f32, f32); 3] =
             [(0.13, 0.55, 0.3), (0.2, 0.85, 0.5), (0.29, 1.25, 0.8)];
-        let Some(picture) = &self.winter else {
+        // comes after the glass, and goes before it
+        let o = ease((f.winter - 0.4) / 0.6);
+        let Some(picture) = self.winter.as_ref().filter(|_| o > 0.0) else {
             return Ok(());
         };
-        let o = f.opacity * arrive(f.open, LAST.0, LAST.1);
-        // edge to edge, so it is part of the card
-        let w = p.w;
-        let h = w * (662.0 / 1664.0);
-        let area = Rect::new(p.x, p.y + p.h - h - 7.0, w, h);
+        let h = pill.w * (662.0 / 1664.0);
+        let area = Rect::new(pill.x, pill.y + pill.h - h - 7.0, pill.w, h);
         let size = unsafe { picture.GetSize() };
         let from = D2D_RECT_F {
             left: size.width * LEFT,
@@ -162,15 +162,13 @@ impl Renderer {
             right: size.width * RIGHT,
             bottom: size.height * LOW,
         };
-        // cut along the round corners, so nothing hangs outside the card
-        let pill = layout::pill(f.top, f.width, f.height);
         let snow = [
             (0.0, [0.49, 0.64, 0.98, 1.0]),
             (1.0, [0.31, 0.45, 0.85, 1.0]),
         ];
         let base = pill.y + pill.h - 16.0;
         let down = (point(0.0, base), point(0.0, pill.y + pill.h));
-        self.inside(pill, layout::corner_radius(pill.h), || {
+        self.inside(pill, radius, || {
             // snow right down to the edge, under the picture's own
             let ground = Rect::new(pill.x, base, pill.w, 16.0);
             self.fill_with(ground, 0.0, &self.fade_between(&snow, down, o)?);
@@ -191,24 +189,23 @@ impl Renderer {
                     Some(&from),
                 );
             }
-            Ok(())
-        })?;
-        for (depth, (speed, size, strength)) in DEPTHS.into_iter().enumerate() {
-            let brush = self.brush(FLAKE, 1.0)?;
-            for i in 0..10 {
-                let seed = 500 + 40 * depth as u32 + i;
-                // the fall is longer than in the pill, so it takes more time
-                let t = self.turn(0.7 * (speed + 0.05 * random(seed)), random(seed + 200));
-                let sway = (t * 14.0 + i as f32 * 2.0).sin() * 2.5 * size;
-                let x = area.x + area.w * (i as f32 + random(seed + 400)) / 10.0 + sway;
-                // starts under the words
-                let y = area.y + area.h - 80.0 + 74.0 * t;
-                let seen = (t * 6.0).min((1.0 - t) * 6.0).min(1.0);
-                unsafe { brush.SetOpacity(strength * o * seen) };
-                self.speck((x, y), size, &brush);
+            for (depth, (speed, size, strength)) in DEPTHS.into_iter().enumerate() {
+                let brush = self.brush(FLAKE, 1.0)?;
+                for i in 0..10 {
+                    let seed = 500 + 40 * depth as u32 + i;
+                    // the fall is longer than in the pill, so it takes more time
+                    let t = self.turn(0.7 * (speed + 0.05 * random(seed)), random(seed + 200));
+                    let sway = (t * 14.0 + i as f32 * 2.0).sin() * 2.5 * size;
+                    let x = area.x + area.w * (i as f32 + random(seed + 400)) / 10.0 + sway;
+                    // starts under the words
+                    let y = area.y + area.h * (0.42 + 0.53 * t);
+                    let seen = (t * 6.0).min((1.0 - t) * 6.0).min(1.0);
+                    unsafe { brush.SetOpacity(strength * o * seen) };
+                    self.speck((x, y), size, &brush);
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     // cold blue glass behind the home page, with a little snow in the air
