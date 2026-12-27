@@ -144,7 +144,8 @@ impl Renderer {
         const LEFT: f32 = 6.0 / 1672.0;
         const RIGHT: f32 = 1670.0 / 1672.0;
         const HIGH: f32 = 263.0 / 941.0;
-        const LOW: f32 = 925.0 / 941.0;
+        // its snow is solid down to here, so it can end at the edge of the pill
+        const LOW: f32 = 905.0 / 941.0;
         // speed, size and strength, the same as on the small pill
         const DEPTHS: [(f32, f32, f32); 3] =
             [(0.13, 0.55, 0.3), (0.2, 0.85, 0.5), (0.29, 1.25, 0.8)];
@@ -153,8 +154,8 @@ impl Renderer {
         let Some(picture) = self.winter.as_ref().filter(|_| o > 0.0) else {
             return Ok(());
         };
-        let h = pill.w * (662.0 / 1664.0);
-        let area = Rect::new(pill.x, pill.y + pill.h - h - 7.0, pill.w, h);
+        let h = pill.w * (642.0 / 1664.0);
+        let area = Rect::new(pill.x, pill.y + pill.h - h, pill.w, h);
         let size = unsafe { picture.GetSize() };
         let from = D2D_RECT_F {
             left: size.width * LEFT,
@@ -162,24 +163,7 @@ impl Renderer {
             right: size.width * RIGHT,
             bottom: size.height * LOW,
         };
-        let snow = [
-            (0.0, [0.49, 0.64, 0.98, 1.0]),
-            (1.0, [0.31, 0.45, 0.85, 1.0]),
-        ];
-        let base = pill.y + pill.h - 16.0;
-        let down = (point(0.0, base), point(0.0, pill.y + pill.h));
         self.inside(pill, radius, || {
-            // snow right down to the edge, under the picture's own
-            let ground = Rect::new(pill.x, base, pill.w, 16.0);
-            self.fill_with(ground, 0.0, &self.fade_between(&snow, down, o)?);
-            // a drift up each side
-            for (in_from, up, r) in [(0.0, 30.0, 11.0), (8.0, 18.0, 12.0), (20.0, 10.0, 11.0)] {
-                for x in [pill.x + in_from, pill.x + pill.w - in_from] {
-                    let y = pill.y + pill.h - up;
-                    let drift = Rect::new(x - r, y - r, r * 2.0, r * 2.0);
-                    self.fill(drift, r, snow[0].1, o)?;
-                }
-            }
             unsafe {
                 self.canvas.target.DrawBitmap(
                     picture,
