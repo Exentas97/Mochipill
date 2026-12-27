@@ -455,7 +455,8 @@ impl App {
             self.window.beep();
         }
         let timing = self.model.timer.is_running();
-        let snow = self.model.frosty() && layout::is_small(view) && !self.model.gaming;
+        let picture = view == View::Dashboard && self.model.winter_picture();
+        let snow = (self.model.frosty() && layout::is_small(view) && !self.model.gaming) || picture;
         let colours = self.model.settings.moving_edge;
         let live = colours
             || timing

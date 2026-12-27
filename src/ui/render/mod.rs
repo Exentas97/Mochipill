@@ -232,12 +232,16 @@ pub struct Renderer {
     visit_since: Option<f64>,
     // the snow on the small pill, kept while it is open
     heap: frost::Heap,
+    #[cfg(windows)]
+    winter: Option<ID2D1Bitmap>,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
     // instead of the usual font, while drawing the clock
     face: Cell<Option<Face>>,
     // how much the text shines like metal
     metal: Cell<f32>,
+    // how far the home page has turned to ice, in winter
+    frozen: Cell<f32>,
     grain: Option<ID2D1Bitmap>,
     // making one is slow, painting with it is not
     gradients: RefCell<HashMap<Vec<u32>, ID2D1GradientStopCollection>>,
@@ -266,10 +270,13 @@ impl Renderer {
             now: 0.0,
             visit_since: None,
             heap: frost::Heap::default(),
+            #[cfg(windows)]
+            winter: None,
             title_scroll: Cell::new(0.0),
             title_overflow: Cell::new(0.0),
             face: Cell::new(None),
             metal: Cell::new(0.0),
+            frozen: Cell::new(0.0),
             grain: None,
             gradients: RefCell::default(),
             scale: dpi as f32 / 96.0,
@@ -294,6 +301,8 @@ impl Renderer {
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
         self.now = frame.now;
+        let home = frame.view == View::Dashboard && frame.model.winter_picture();
+        self.frozen.set(if home { frame.open } else { 0.0 });
         if frame.model.frosty() {
             let pill = layout::pill(frame.top, frame.width, frame.height);
             // the strip above the pill, so sweeping does not open it
@@ -316,6 +325,12 @@ impl Renderer {
         if self.grain.is_none() {
             self.grain = Some(self.canvas.bitmap(GRAIN, GRAIN, &grain())?);
         }
+        #[cfg(windows)]
+        if self.winter.is_none() && frame.model.winter_picture() {
+            let file = include_bytes!("../../assets/Winter.png");
+            let (w, h, pixels) = self.canvas.decode(file, 480.0)?;
+            self.winter = Some(self.canvas.bitmap(w, h, &pixels)?);
+        }
         self.canvas.begin()?;
         let drawn = self.draw_island(frame);
         self.canvas.end()?;
@@ -330,6 +345,7 @@ impl Renderer {
         self.sheen(pill, radius, f.glass)?;
         self.glow(f, pill, radius)?;
         self.corner(f, pill, radius)?;
+        self.winter_glass(f, pill, radius)?;
         if f.view != View::Connected {
             self.snow_inside(f, pill, radius)?;
         }

@@ -316,6 +316,10 @@ pub const QUOTE: f32 = 42.0;
 pub const WEATHER: f32 = 34.0;
 // room under the quote for what happens at the end of the year
 pub const EVENT: f32 = 58.0;
+// the winter picture at the bottom of the home page, and the least room of its own.
+// its top is mostly clear, so it can reach up beside the weather and the quote
+pub const PICTURE: f32 = 138.0;
+pub const WINTER: f32 = 80.0;
 
 pub const CLIP: f32 = 31.0;
 

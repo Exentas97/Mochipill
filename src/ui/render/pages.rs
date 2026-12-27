@@ -82,7 +82,14 @@ impl Renderer {
         }
         self.weather_row(f, p)?;
         self.quote(f, p)?;
-        if let Some(event) = f.model.event() {
+        #[cfg(windows)]
+        let picture = f.model.winter_picture();
+        #[cfg(not(windows))]
+        let picture = false;
+        if picture {
+            #[cfg(windows)]
+            self.winter(f, p)?;
+        } else if let Some(event) = f.model.event() {
             self.event(f, p, event)?;
         }
         Ok(())

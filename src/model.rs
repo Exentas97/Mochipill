@@ -614,7 +614,9 @@ impl Model {
         } else {
             0.0
         };
-        let event = if self.event().is_some() {
+        let event = if self.winter_picture() {
+            (layout::PICTURE - weather - quote).max(layout::WINTER)
+        } else if self.event().is_some() {
             layout::EVENT
         } else {
             0.0
@@ -826,6 +828,12 @@ impl Model {
     pub fn event(&self) -> Option<Event> {
         let on = self.settings.seasons;
         on.then(|| Event::on(self.today)).flatten()
+    }
+
+    // the picture takes the place of the snowman, but not of the fireworks
+    pub fn winter_picture(&self) -> bool {
+        let fireworks = matches!(self.event(), Some(Event::Countdown | Event::NewYear));
+        cfg!(windows) && self.frosty() && !fireworks
     }
 
     // snow is falling on the small pill
@@ -1518,14 +1526,17 @@ mod tests {
         m.settings.quote = false;
         m.set_today(day(12, 25), 0.0);
         assert_eq!(m.scene(), Some(Scene::Snow));
-        assert_eq!(
-            (m.event(), m.room().home),
-            (Some(Event::Snowman), layout::EVENT)
-        );
+        let room = if cfg!(windows) {
+            layout::PICTURE
+        } else {
+            layout::EVENT
+        };
+        assert_eq!((m.event(), m.room().home), (Some(Event::Snowman), room));
         m.set_today(day(12, 28), 1.0);
         assert_eq!((m.event(), m.scene()), (Some(Event::Penguin), None));
         m.set_today(day(12, 23), 2.0);
-        assert_eq!((m.event(), m.room().home), (None, 0.0));
+        let room = if cfg!(windows) { layout::PICTURE } else { 0.0 };
+        assert_eq!((m.event(), m.room().home), (None, room));
         m.set_today(day(12, 25), 3.0);
         m.settings.seasons = false;
         assert_eq!((m.event(), m.room().home), (None, 0.0));
