@@ -66,6 +66,7 @@ pub struct Motion {
     colours: Spring,
     scene: Option<Scene>,
     scene_seen: Spring,
+    winter: Spring,
     season: Option<Season>,
     // something moves at the bottom of the home page
     event: bool,
@@ -131,6 +132,7 @@ impl Motion {
             colours: Spring::gentle(0.0),
             scene: None,
             scene_seen: Spring::gentle(0.0),
+            winter: Spring::smooth(0.0),
             season: None,
             event: false,
             corner: Spring::gentle(0.0),
@@ -194,6 +196,7 @@ impl Motion {
         self.set_clips(model);
         self.glass.target = on(model.settings.theme == Theme::Glass);
         self.set_scene(model.scene());
+        self.winter.target = on(self.view == View::Dashboard && model.winter_picture());
         self.colours.target = on(model.settings.moving_edge);
         self.event = model.event().is_some();
         let season = model.season();
@@ -430,6 +433,7 @@ impl Motion {
             &mut self.glass,
             &mut self.colours,
             &mut self.scene_seen,
+            &mut self.winter,
             &mut self.corner,
             &mut self.corner_size,
             &mut self.clip,
@@ -502,6 +506,7 @@ impl Motion {
             colours: self.colours.value.clamp(0.0, 1.0),
             scene: self.scene,
             scene_seen: self.scene_seen.value,
+            winter: self.winter.value.clamp(0.0, 1.0),
             season: self.season,
             corner: self.corner.value.clamp(0.0, 1.0),
             corner_size: self.corner_size.value,

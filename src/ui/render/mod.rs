@@ -168,6 +168,8 @@ pub struct Frame<'a> {
     pub colours: f32,
     pub scene: Option<Scene>,
     pub scene_seen: f32,
+    // how far the home page has turned to ice
+    pub winter: f32,
     pub season: Option<Season>,
     // the decoration in the top right corner
     pub corner: f32,
@@ -240,8 +242,6 @@ pub struct Renderer {
     face: Cell<Option<Face>>,
     // how much the text shines like metal
     metal: Cell<f32>,
-    // how far the home page has turned to ice, in winter
-    frozen: Cell<f32>,
     grain: Option<ID2D1Bitmap>,
     // making one is slow, painting with it is not
     gradients: RefCell<HashMap<Vec<u32>, ID2D1GradientStopCollection>>,
@@ -276,7 +276,6 @@ impl Renderer {
             title_overflow: Cell::new(0.0),
             face: Cell::new(None),
             metal: Cell::new(0.0),
-            frozen: Cell::new(0.0),
             grain: None,
             gradients: RefCell::default(),
             scale: dpi as f32 / 96.0,
@@ -301,8 +300,6 @@ impl Renderer {
 
     pub fn draw(&mut self, frame: &Frame) -> Result<()> {
         self.now = frame.now;
-        let home = frame.view == View::Dashboard && frame.model.winter_picture();
-        self.frozen.set(if home { frame.open } else { 0.0 });
         if frame.model.frosty() {
             let pill = layout::pill(frame.top, frame.width, frame.height);
             // the strip above the pill, so sweeping does not open it

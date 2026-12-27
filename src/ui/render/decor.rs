@@ -213,7 +213,7 @@ impl Renderer {
 
     // cold blue glass behind the home page, with a little snow in the air
     pub(super) fn winter_glass(&self, f: &Frame, pill: Rect, radius: f32) -> Result<()> {
-        let o = f.opacity * self.frozen.get();
+        let o = f.winter;
         if o <= 0.0 {
             return Ok(());
         }
