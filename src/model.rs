@@ -43,6 +43,10 @@ const SONG_NOTICE: f64 = 3.2;
 const VOLUME_NOTICE: f64 = 1.6;
 const VOLUME_LINGER: f64 = 0.6;
 const VOLUME_STEP: f32 = 0.02;
+// wait briefly for a browser tab to reload when skipping tracks
+const MEDIA_HOLD: f64 = 4.0;
+// treat a session drop right at the end of a song as likely auto-play
+const AUTOPLAY_WINDOW: f64 = 3.0;
 const POWER_NOTICE: f64 = 3.0;
 const LOW_BATTERY: u8 = 20;
 // going back to a video tab looks the same as opening youtube
@@ -376,6 +380,8 @@ impl Busy {
 pub struct Model {
     pub media: Option<Media>,
     last_media: Option<Media>,
+    media_hold_until: f64,
+    media_drop_at: Option<f64>,
     pub volume: Option<Volume>,
     pub battery: Option<Battery>,
     pub stats: Stats,
@@ -427,14 +433,41 @@ pub struct Model {
 }
 
 impl Model {
+    // keep the player open briefly when skipping, so a reloading tab does not flicker away
+    pub fn skipping(&mut self, now: f64) {
+        self.media_hold_until = now + MEDIA_HOLD;
+    }
+
     pub fn set_media(&mut self, media: Option<Media>, now: f64) {
+        if media.is_none() {
+            if let Some(old) = &self.media {
+                let ending = old.playing
+                    && old.duration > 0.0
+                    && old.position_at(now) >= old.duration - AUTOPLAY_WINDOW;
+                if now < self.media_hold_until {
+                    self.media_drop_at = Some(self.media_hold_until);
+                    return;
+                }
+                if ending {
+                    let until = now + MEDIA_HOLD;
+                    self.media_hold_until = until;
+                    self.media_drop_at = Some(until);
+                    return;
+                }
+            }
+        }
         let old = std::mem::replace(&mut self.media, media);
+        self.media_drop_at = None;
         if let (Some(old), Some(new)) = (&old, &self.media) {
-            if new.playing && !new.title.is_empty() && old.title != new.title {
-                self.notice = Some((View::Song, now + SONG_NOTICE));
+            if !new.title.is_empty() && old.title != new.title {
+                self.media_hold_until = 0.0;
+                if new.playing {
+                    self.notice = Some((View::Song, now + SONG_NOTICE));
+                }
             }
         }
         if self.media.is_none() && old.is_some() {
+            self.media_hold_until = 0.0;
             self.last_media = old;
         }
     }
@@ -560,6 +593,11 @@ impl Model {
         }
         if self.notice.is_some_and(|(_, until)| now >= until) {
             self.notice = None;
+        }
+        if self.media_drop_at.is_some_and(|at| now >= at) {
+            self.media_drop_at = None;
+            self.media_hold_until = 0.0;
+            self.last_media = self.media.take();
         }
     }
 
@@ -886,7 +924,9 @@ impl Model {
     }
 
     pub fn waiting(&self) -> bool {
-        self.notice.is_some() || self.pointer_inside != self.expanded
+        self.notice.is_some()
+            || self.media_drop_at.is_some()
+            || self.pointer_inside != self.expanded
     }
 
     pub fn view(&self) -> View {
@@ -1228,6 +1268,53 @@ mod tests {
         m.tick(100.0);
         m.expand();
         assert_eq!(m.view(), View::Dashboard);
+    }
+
+    #[test]
+    fn skipping_a_reloading_tab_keeps_the_player_open() {
+        let named = |title: &str, playing| {
+            let title = title.to_owned();
+            song(playing).map(|m| Media { title, ..m })
+        };
+        let mut m = Model::default();
+        m.expand();
+        m.set_media(named("One", true), 0.0);
+        m.turn_to(View::Player);
+        m.skipping(1.0);
+        // the old page unloads, briefly clearing the session
+        m.set_media(None, 1.2);
+        assert_eq!(m.view(), View::Player);
+        assert!(m.waiting());
+        // the new page loads before the hold ends
+        m.set_media(named("Two", true), 1.8);
+        assert_eq!(m.view(), View::Player);
+        assert_eq!(m.media.as_ref().unwrap().title, "Two");
+        assert!(!m.waiting());
+
+        // if nothing ever comes back, it closes after the hold
+        m.skipping(5.0);
+        m.set_media(None, 5.2);
+        assert_eq!(m.view(), View::Player);
+        m.tick(9.5);
+        assert_eq!(m.view(), View::Dashboard);
+        assert!(m.media.is_none());
+
+        // a session drop right at the end of a track waits for auto-play too
+        let ending = Some(Media {
+            title: "Three".to_owned(),
+            playing: true,
+            position: 99.0,
+            duration: 100.0,
+            sampled_at: 10.0,
+            ..Media::default()
+        });
+        m.set_media(ending, 10.0);
+        m.turn_to(View::Player);
+        m.set_media(None, 10.5);
+        assert_eq!(m.view(), View::Player);
+        m.set_media(named("Four", true), 11.2);
+        assert_eq!(m.view(), View::Player);
+        assert_eq!(m.media.as_ref().unwrap().title, "Four");
     }
 
     #[test]

@@ -305,6 +305,9 @@ impl App {
             }
             _ => return,
         };
+        if matches!(command, Command::Previous | Command::Next) {
+            self.model.skipping(now);
+        }
         self.media.send(command);
     }
 
@@ -317,7 +320,12 @@ impl App {
             }
             Action::UpdateLater => self.model.update = Update::None,
             #[cfg(target_os = "windows")]
-            Action::Media(command) => self.media.send(command),
+            Action::Media(command) => {
+                if matches!(command, Command::Previous | Command::Next) {
+                    self.model.skipping(system::now());
+                }
+                self.media.send(command);
+            }
             #[cfg(target_os = "windows")]
             Action::ForgetClips => self.model.forget_clips(),
             Action::ChooseCity => {
