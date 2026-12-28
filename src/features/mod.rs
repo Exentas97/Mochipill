@@ -1,5 +1,7 @@
 pub mod calendar;
 pub mod chime;
+pub mod heat;
+pub mod json;
 pub mod quotes;
 pub mod sensors;
 pub mod sites;

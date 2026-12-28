@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use island::features::calendar::Day;
+use island::features::heat::Heat;
 use island::features::sensors::Readings;
 use island::features::weather::{Place, Sky, Weather};
 use island::model::{
@@ -75,6 +76,10 @@ fn main() -> Result<()> {
                 fan_rpm: Some(1240.0),
             },
             zone_degrees: Some(47.0),
+            heat: Heat {
+                processor: Some(51.0),
+                case: Some(42.0),
+            },
             drives: [("C:", 0.71, 924), ("D:", 0.34, 1915)]
                 .map(|(name, used, gb)| Drive {
                     name: name.to_owned(),

@@ -2,12 +2,15 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::features::heat::{self, Heat};
 use crate::model::Drive;
 use crate::platform::gpu::{self, Card, Gpu, Zones};
+use crate::platform::heat::sources;
 use crate::platform::system::{self, now};
 
 const EVERY: Duration = Duration::from_secs(1);
 const DRIVES_EVERY: Duration = Duration::from_secs(3);
+const HEAT_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readings {
@@ -17,6 +20,7 @@ pub struct Readings {
     pub gpu: Option<f32>,
     pub card: Card,
     pub zone_degrees: Option<f32>,
+    pub heat: Heat,
 }
 
 type State = Mutex<Readings>;
@@ -24,7 +28,7 @@ type State = Mutex<Readings>;
 // reads the slow things on other threads, and only while someone is looking
 pub struct Sensors {
     state: Arc<State>,
-    readers: [Sender<bool>; 2],
+    readers: [Sender<bool>; 3],
     on: bool,
 }
 
@@ -42,15 +46,22 @@ impl Sensors {
             }
         });
         // a sleeping disk can take seconds to answer, so it gets its own
-        let drives = reader(DRIVES_EVERY, &state, wake, || {
+        let drives = reader(DRIVES_EVERY, &state, wake.clone(), || {
             |state: &State| {
                 let drives = system::drives();
                 state.lock().unwrap().drives = drives;
             }
         });
+        // and so do other programs
+        let heat = reader(HEAT_EVERY, &state, wake, || {
+            |state: &State| {
+                let heat = heat::find(sources());
+                state.lock().unwrap().heat = heat;
+            }
+        });
         Self {
             state,
-            readers: [quick, drives],
+            readers: [quick, drives, heat],
             on: false,
         }
     }

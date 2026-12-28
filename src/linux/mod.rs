@@ -4,6 +4,7 @@ pub mod calls;
 pub mod downloads;
 pub mod draw;
 pub mod gpu;
+pub mod heat;
 pub mod http;
 pub mod inbox;
 pub mod media;
