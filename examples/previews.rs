@@ -158,7 +158,7 @@ fn main() -> Result<()> {
             _ => {}
         }
         let room = model.room();
-        let (_, height) = layout::size(view, room);
+        let (width, height) = layout::size(view, room);
         let mut motion = Motion::new(view, room);
         motion.follow(&model, NOW, None);
         for _ in 0..120 {
@@ -170,18 +170,25 @@ fn main() -> Result<()> {
             renderer.draw(&motion.frame(&model, now, 0.7, "9:41 PM", date, None))?;
         }
         let file = folder.join(format!("{name}.png"));
-        save(&renderer, layout::top(view) + height, &file)?;
+        save(&renderer, width, layout::top(view) + height, &file)?;
         println!("{}", file.display());
     }
     Ok(())
 }
 
-fn save(renderer: &Renderer, bottom: f32, file: &Path) -> Result<()> {
-    let (width, _) = renderer.size();
-    let rows = ((bottom + layout::TOP) * DPI as f32 / 96.0) as u32;
-    let stride = width as u32 * 4;
-    let pixels = &renderer.pixels()[..(stride * rows) as usize];
-    png::write(width as u32, rows, pixels, file)
+fn save(renderer: &Renderer, pill_w: f32, bottom: f32, file: &Path) -> Result<()> {
+    let pixels = |length: f32| (length * DPI as f32 / 96.0) as usize;
+    let rows = pixels(bottom + layout::TOP);
+    let (left, width) = layout::drawn(pill_w);
+    let (left, width) = (pixels(left) * 4, pixels(width) * 4);
+    let lines = renderer
+        .pixels()
+        .chunks_exact(renderer.size().0 as usize * 4);
+    let part: Vec<u8> = lines
+        .take(rows)
+        .flat_map(|line| line[left..left + width].to_vec())
+        .collect();
+    png::write(width as u32 / 4, rows as u32, &part, file)
 }
 
 fn sample_cover() -> Vec<u8> {

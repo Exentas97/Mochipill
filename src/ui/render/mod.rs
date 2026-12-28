@@ -339,7 +339,9 @@ impl Renderer {
             }
             self.winter = Some(self.canvas.bitmap(w, h, &pixels)?);
         }
-        self.canvas.begin()?;
+        let (left, width) = layout::drawn(frame.width);
+        let pixels = |length: f32| (length * self.scale).ceil() as i32;
+        self.canvas.begin(pixels(left), pixels(width))?;
         let drawn = self.draw_island(frame);
         self.canvas.end()?;
         drawn
@@ -487,6 +489,7 @@ impl Renderer {
 
     fn shift(&self, y: f32) {
         let transform = Matrix3x2 {
+            M31: -self.canvas.left(),
             M32: y,
             ..Matrix3x2::identity()
         };

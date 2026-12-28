@@ -1,4 +1,5 @@
 // what the renderer needs from the system to draw, src/linux/draw.rs is its twin
+use std::cell::Cell;
 use std::mem::ManuallyDrop;
 
 use windows::core::Interface;
@@ -63,6 +64,8 @@ pub struct Canvas {
     pub display_font: PCWSTR,
     pub width: i32,
     pub height: i32,
+    dpi: f32,
+    part: Cell<(i32, i32)>,
     factory: ID2D1Factory,
     dwrite: IDWriteFactory,
     // our own font, carried inside the program
@@ -166,6 +169,8 @@ impl Canvas {
                 },
                 width,
                 height,
+                dpi,
+                part: Cell::new((0, width)),
                 factory,
                 dwrite,
                 own_fonts,
@@ -175,19 +180,37 @@ impl Canvas {
         }
     }
 
-    pub fn begin(&self) -> Result<()> {
+    // only this part is cleared, drawn and shown
+    pub fn begin(&self, left: i32, width: i32) -> Result<()> {
+        let width = width.min(self.width - left);
+        self.part.set((left, width));
         let bounds = RECT {
-            left: 0,
+            left,
             top: 0,
-            right: self.width,
+            right: left + width,
             bottom: self.height,
+        };
+        let moved = Matrix3x2 {
+            M31: -self.left(),
+            ..Matrix3x2::identity()
         };
         unsafe {
             self.target.BindDC(self.memory.dc, &bounds)?;
             self.target.BeginDraw();
+            self.target.SetTransform(&moved);
             self.target.Clear(Some(&D2D1_COLOR_F::default()));
         }
         Ok(())
+    }
+
+    // left edge and width of what was drawn, in pixels
+    pub fn part(&self) -> (i32, i32) {
+        self.part.get()
+    }
+
+    // how far the drawing starts from the left, measured like the layout
+    pub fn left(&self) -> f32 {
+        self.part.get().0 as f32 * 96.0 / self.dpi
     }
 
     pub fn end(&self) -> Result<()> {

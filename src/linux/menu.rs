@@ -224,7 +224,7 @@ impl Menu {
             radiusY: radius,
         };
         let height = canvas.height as f32 / self.scale;
-        canvas.begin()?;
+        canvas.begin(0, canvas.width)?;
         let panel = round(0.5, 0.5, WIDTH - 0.5, height - 0.5, 14.0);
         let stop = |position, [r, g, b]: [f32; 3]| D2D1_GRADIENT_STOP {
             position,

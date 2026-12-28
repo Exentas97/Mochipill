@@ -21,7 +21,7 @@ use island::model::Update;
 use island::platform::draw::{Canvas, Result};
 use island::platform::x::X;
 use island::platform::{power, system};
-use island::ui::layout::{Rect, CANVAS_W};
+use island::ui::layout::{fitting, Rect, CANVAS_W};
 
 use crate::app::{App, Event};
 use crate::menu::Menu;
@@ -641,7 +641,7 @@ fn find_screen(x: &X) -> Result<Screen> {
         } else {
             y
         },
-        dpi: dpi.unwrap_or(96.0).clamp(96.0, 384.0) as u32,
+        dpi: fitting(dpi.unwrap_or(96.0).clamp(96.0, 384.0) as u32, w.into()),
         frame: 1.0 / rate.filter(|r| (30.0..500.0).contains(r)).unwrap_or(60.0),
     })
 }

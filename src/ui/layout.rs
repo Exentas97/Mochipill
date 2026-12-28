@@ -1,6 +1,8 @@
 use crate::model::View;
 
-pub const CANVAS_W: f32 = 400.0;
+pub const CANVAS_W: f32 = 640.0;
+// most pills fit in the middle, and a smaller picture is faster
+const MIDDLE_W: f32 = 400.0;
 pub const CANVAS_H: f32 = 410.0;
 // room above the pill for the snow that piles up in winter
 pub const TOP: f32 = 12.0;
@@ -189,6 +191,21 @@ pub fn tucked_in(view: View, room: Room) -> (Rect, Rect) {
 
 pub fn pill(top: f32, w: f32, h: f32) -> Rect {
     Rect::new((CANVAS_W - w) / 2.0, top, w, h)
+}
+
+// left edge and width of the part that is drawn
+pub fn drawn(pill_w: f32) -> (f32, f32) {
+    if pill_w > MIDDLE_W - 26.0 {
+        (0.0, CANVAS_W)
+    } else {
+        ((CANVAS_W - MIDDLE_W) / 2.0, MIDDLE_W)
+    }
+}
+
+// on a narrow screen everything is smaller, so the widest page still fits
+pub fn fitting(dpi: u32, screen_w: i32) -> u32 {
+    let most = screen_w.max(1) as f32 * 96.0 / CANVAS_W;
+    dpi.min(most as u32).max(24)
 }
 
 pub fn corner_radius(h: f32) -> f32 {
@@ -451,6 +468,29 @@ mod tests {
                     assert!(r.w > 0.0 && r.h > 0.0);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_wide_pages_need_the_whole_canvas() {
+        for view in ALL {
+            let pill = target(view, USUAL);
+            let (x, w) = drawn(pill.w);
+            assert!(pill.x >= x + 13.0 && pill.x + pill.w <= x + w - 13.0);
+            // whole pixels on every usual screen, or the text gets blurry
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+                assert_eq!((x * scale).fract(), 0.0, "{view:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_screens_make_it_smaller() {
+        assert_eq!(fitting(96, 1366), 96);
+        assert_eq!(fitting(192, 3840), 192);
+        for (dpi, screen) in [(192, 1080), (120, 768), (96, 480), (96, 0)] {
+            let fits = CANVAS_W * fitting(dpi, screen) as f32 / 96.0 <= screen.max(160) as f32;
+            assert!(fits, "{dpi} {screen}");
         }
     }
 

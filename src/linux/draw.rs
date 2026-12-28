@@ -765,7 +765,8 @@ impl Canvas {
         })
     }
 
-    pub fn begin(&self) -> Result<()> {
+    // always all of it here, the window sends only the rows that changed
+    pub fn begin(&self, _left: i32, _width: i32) -> Result<()> {
         let state = &mut *self.target.state.borrow_mut();
         state.transform = Matrix3x2::identity();
         state.clips.clear();
@@ -777,6 +778,10 @@ impl Canvas {
     pub fn end(&self) -> Result<()> {
         text::tidy();
         Ok(())
+    }
+
+    pub fn left(&self) -> f32 {
+        0.0
     }
 
     pub fn pixels(&self) -> &[u8] {

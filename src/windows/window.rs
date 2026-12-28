@@ -6,7 +6,7 @@ use island::model::Update;
 use island::platform::clipboard;
 use island::platform::draw::Canvas;
 use island::platform::system;
-use island::ui::layout::{Rect, CANVAS_W};
+use island::ui::layout::{fitting, Rect, CANVAS_W};
 
 use crate::app::{App, Event, IDLE_WAIT};
 use crate::ask;
@@ -194,10 +194,12 @@ impl Window {
 
     // moved up by `hidden`, and as see-through as `seen` says
     pub fn present(&self, canvas: &Canvas, _pill: Rect, hidden: f32, seen: f32) -> Result<()> {
+        let (left, width) = canvas.part();
         let mut at = self.place.origin;
+        at.x += left;
         at.y -= (hidden * self.place.dpi as f32 / 96.0) as i32;
         let size = SIZE {
-            cx: canvas.width,
+            cx: width,
             cy: canvas.height,
         };
         let blend = BLENDFUNCTION {
@@ -213,7 +215,7 @@ impl Window {
                 Some(&at),
                 Some(&size),
                 canvas.dc(),
-                Some(&POINT::default()),
+                Some(&POINT { x: left, y: 0 }),
                 COLORREF(0),
                 Some(&blend),
                 ULW_ALPHA,
@@ -244,8 +246,9 @@ impl Placement {
                 ..Default::default()
             };
             GetMonitorInfoW(monitor, &mut info).ok()?;
-            let width = (CANVAS_W * dpi as f32 / 96.0).ceil() as i32;
             let screen = info.rcMonitor;
+            let dpi = fitting(dpi, screen.right - screen.left);
+            let width = (CANVAS_W * dpi as f32 / 96.0).ceil() as i32;
             Ok(Self {
                 monitor,
                 dpi,
