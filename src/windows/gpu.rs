@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use windows::core::{w, PCWSTR};
 use windows::Wdk::Graphics::Direct3D::{
@@ -152,10 +153,30 @@ impl Zones {
         let zones = self.0.as_ref()?.read();
         let tenths = zones.into_iter().map(|(_, value)| value as f32);
         let degrees = tenths.map(|kelvin| kelvin / 10.0 - 273.15);
-        // some boards make things up
-        degrees
+        let degrees = degrees
             .filter(|d| (5.0..125.0).contains(d))
-            .max_by(f32::total_cmp)
+            .max_by(f32::total_cmp)?;
+        static PROOF: Mutex<Proof> = Mutex::new(Proof::NONE);
+        PROOF.lock().unwrap().accepts(degrees).then_some(degrees)
+    }
+}
+
+// many desktops say 27.9 degrees all day long, so only believe one that has moved
+struct Proof {
+    first: Option<f32>,
+    moved: bool,
+}
+
+impl Proof {
+    const NONE: Self = Self {
+        first: None,
+        moved: false,
+    };
+
+    fn accepts(&mut self, degrees: f32) -> bool {
+        let first = *self.first.get_or_insert(degrees);
+        self.moved |= (degrees - first).abs() > 0.15;
+        self.moved
     }
 }
 
@@ -173,6 +194,14 @@ mod tests {
         let rows = rows.map(|(name, percent)| (name.to_owned(), percent));
         assert!((busiest(&rows) - 0.55).abs() < 0.001);
         assert_eq!(busiest(&[]), 0.0);
+    }
+
+    #[test]
+    fn a_board_that_never_moves_is_not_believed() {
+        let mut proof = Proof::NONE;
+        assert!((0..500).all(|_| !proof.accepts(27.85)));
+        assert!(proof.accepts(28.85));
+        assert!(proof.accepts(27.85), "once it moved it is real");
     }
 
     #[test]
