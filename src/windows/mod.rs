@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod draw;
 pub mod gpu;
 pub mod heat;
+pub mod helper;
 pub mod http;
 pub mod inbox;
 pub mod media;

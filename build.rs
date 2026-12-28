@@ -8,8 +8,7 @@ fn main() {
         .set("FileDescription", "Mochipill")
         .set("ProductName", "Mochipill")
         .set("CompanyName", "Redwan Rahat (Exentas)")
-        .set("LegalCopyright", "MIT License")
-        .set("OriginalFilename", "mochipill.exe");
+        .set("LegalCopyright", "MIT License");
     // no rc.exe or windres? build anyway, just without the details
     if let Err(error) = details.compile() {
         println!("cargo:warning=Building without file details: {error}");

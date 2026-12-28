@@ -1,5 +1,6 @@
-// windows keeps the heat of the processor and the case to itself, but many people
-// already run a program that knows it. these only look, nothing is changed there
+// windows keeps the heat of the processor and the case to itself. our own service knows
+// it, if people ticked that in the installer. without it, another program may know.
+// these only look, nothing is changed there
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -13,6 +14,7 @@ use windows::Win32::System::Memory::{
 
 use crate::features::heat::{On, Probe};
 use crate::features::json::Json;
+use crate::platform::helper;
 
 const MOST_BYTES: usize = 8 * 1024 * 1024;
 // a program that hangs still leaves its last numbers behind
@@ -21,7 +23,8 @@ const TOO_OLD: u64 = 60;
 type Source = fn() -> Option<Vec<Probe>>;
 
 pub fn sources() -> impl Iterator<Item = Vec<Probe>> {
-    let all: [Source; 5] = [
+    let all: [Source; 6] = [
+        own,
         || libre_hardware_monitor(&ask(8085)?),
         || hwinfo(&shared(w!("Global\\HWiNFO_SENS_SM2"))?, unix_time()),
         || core_temp(&shared(w!("CoreTempMappingObjectEx"))?),
@@ -29,6 +32,22 @@ pub fn sources() -> impl Iterator<Item = Vec<Probe>> {
         || afterburner(&shared(w!("MAHMSharedMemory"))?, unix_time()),
     ];
     all.into_iter().filter_map(|source| source())
+}
+
+fn own() -> Option<Vec<Probe>> {
+    let heat = helper::share::ask()?.heat;
+    let probe = |on, name: &str, degrees: Option<f32>| {
+        Some(Probe {
+            on,
+            name: name.to_owned(),
+            degrees: degrees?,
+        })
+    };
+    let both = [
+        probe(On::Processor, "CPU Package", heat.processor),
+        probe(On::Board, "System", heat.case),
+    ];
+    Some(both.into_iter().flatten().collect())
 }
 
 fn unix_time() -> u64 {
