@@ -6,7 +6,7 @@ use crate::features::heat::{self, Heat};
 use crate::model::Drive;
 use crate::platform::gpu::{self, Card, Gpu, Zones};
 use crate::platform::heat::sources;
-use crate::platform::system::{self, now};
+use crate::platform::system::{self, now, CpuSpeed};
 
 const EVERY: Duration = Duration::from_secs(1);
 const DRIVES_EVERY: Duration = Duration::from_secs(3);
@@ -17,6 +17,8 @@ pub struct Readings {
     pub drives: Vec<Drive>,
     // bytes per second, down and up
     pub network: [f32; 2],
+    // hertz
+    pub speed: Option<f32>,
     pub gpu: Option<f32>,
     pub card: Card,
     pub zone_degrees: Option<f32>,
@@ -36,12 +38,13 @@ impl Sensors {
     pub fn start(wake: impl Fn() + Send + Clone + 'static) -> Self {
         let state = Arc::<State>::default();
         let quick = reader(EVERY, &state, wake.clone(), || {
-            let (mut network, graphics, zones) = (Network::default(), Gpu::open(), Zones::open());
+            let (mut network, speed) = (Network::default(), CpuSpeed::open());
+            let (graphics, zones) = (Gpu::open(), Zones::open());
             move |state: &State| {
-                let (speed, load) = (network.speed(), graphics.load());
+                let (moved, hertz, load) = (network.speed(), speed.hertz(), graphics.load());
                 let (card, zone) = (gpu::card(), zones.degrees());
                 let mut all = state.lock().unwrap();
-                (all.network, all.gpu) = (speed, load);
+                (all.network, all.speed, all.gpu) = (moved, hertz, load);
                 (all.card, all.zone_degrees) = (card, zone);
             }
         });

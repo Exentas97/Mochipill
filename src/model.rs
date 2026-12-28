@@ -171,6 +171,8 @@ impl Drive {
 pub struct Stats {
     pub cpu: f32,
     pub memory: f32,
+    // all of it, in bytes
+    pub memory_size: u64,
     pub sensors: Readings,
     pub charge: f32,
     // since windows started

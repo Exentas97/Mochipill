@@ -68,8 +68,10 @@ fn main() -> Result<()> {
         uptime_minutes: 1565,
         cpu: 0.23,
         memory: 0.58,
+        memory_size: 16 << 30,
         sensors: Readings {
             network: [2.4e6, 3.1e5],
+            speed: Some(4.1e9),
             gpu: Some(0.37),
             card: Card {
                 degrees: Some(52.0),

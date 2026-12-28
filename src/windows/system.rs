@@ -32,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::features::calendar::Day;
 use crate::model::{Battery, Drive, Locks};
+use crate::platform::gpu::Counter;
 use crate::settings::Hours;
 
 pub fn now() -> f64 {
@@ -148,15 +149,17 @@ pub fn battery() -> Option<Battery> {
     })
 }
 
-pub fn memory_load() -> f32 {
+// how much of it is in use, and all of it in bytes
+pub fn memory() -> (f32, u64) {
     let mut s = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
-    match unsafe { GlobalMemoryStatusEx(&mut s) } {
-        Ok(()) => s.dwMemoryLoad as f32 / 100.0,
-        Err(_) => 0.0,
+    if unsafe { GlobalMemoryStatusEx(&mut s) }.is_err() || s.ullTotalPhys == 0 {
+        return (0.0, 0);
     }
+    let free = s.ullAvailPhys as f64 / s.ullTotalPhys as f64;
+    ((1.0 - free) as f32, s.ullTotalPhys)
 }
 
 // sticks and memory cards too, but nothing from the network
@@ -217,6 +220,28 @@ pub fn locks() -> Locks {
     Locks {
         caps: on(VK_CAPITAL),
         num: on(VK_NUMLOCK),
+    }
+}
+
+// how fast it really runs, the same way the task manager works it out
+pub struct CpuSpeed {
+    share: Option<Counter>,
+    usual: Option<Counter>,
+}
+
+impl CpuSpeed {
+    pub fn open() -> Self {
+        let path = w!("\\Processor Information(_Total)\\% Processor Performance");
+        Self {
+            share: Counter::new(path),
+            usual: Counter::new(w!("\\Processor Information(_Total)\\Processor Frequency")),
+        }
+    }
+
+    pub fn hertz(&self) -> Option<f32> {
+        let first = |counter: &Option<Counter>| Some(counter.as_ref()?.read().first()?.1);
+        let hertz = first(&self.share)? / 100.0 * first(&self.usual)? * 1e6;
+        (hertz > 1e8).then_some(hertz as f32)
     }
 }
 
@@ -338,14 +363,23 @@ mod tests {
     fn windows_calls_return_sane_values() {
         assert!(!time_text(Hours::Windows, false).is_empty());
         assert!(!date_text().is_empty());
-        let memory = memory_load();
-        assert!(memory > 0.0 && memory <= 1.0);
+        let (used, all) = memory();
+        assert!(used > 0.0 && used <= 1.0 && all > 1 << 28);
         assert!(CpuMeter::default().sample().is_some());
         let drives = drives();
         assert!(!drives.is_empty());
         for d in drives {
             assert!(d.free <= d.total && d.name.ends_with(':'), "{d:?}");
         }
+    }
+
+    #[test]
+    fn processor_speed_is_believable() {
+        let speed = CpuSpeed::open();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let hertz = speed.hertz();
+        println!("{hertz:?}");
+        assert!(hertz.map_or(true, |h| (1e8..1e10).contains(&h)));
     }
 
     #[test]

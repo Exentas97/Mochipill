@@ -171,17 +171,20 @@ pub fn battery() -> Option<Battery> {
     })
 }
 
-pub fn memory_load() -> f32 {
+// how much of it is in use, and all of it in bytes
+pub fn memory() -> (f32, u64) {
     let text = read("/proc/meminfo").unwrap_or_default();
-    memory_in(&text).unwrap_or(0.0)
+    memory_in(&text).unwrap_or_default()
 }
 
-fn memory_in(text: &str) -> Option<f32> {
-    let line = |name: &str| -> Option<f32> {
+fn memory_in(text: &str) -> Option<(f32, u64)> {
+    let line = |name: &str| -> Option<f64> {
         let line = text.lines().find_map(|l| l.strip_prefix(name))?;
         line.split_whitespace().next()?.parse().ok()
     };
-    Some(1.0 - line("MemAvailable:")? / line("MemTotal:")?)
+    let all = line("MemTotal:").filter(|all| *all > 0.0)?;
+    let used = 1.0 - line("MemAvailable:")? / all;
+    Some((used as f32, all as u64 * 1024))
 }
 
 // the system disk, then the home folder if it has its own, then the rest
@@ -319,6 +322,29 @@ pub fn traffic() -> Option<[u64; 2]> {
     Some(sum)
 }
 
+// how fast the quickest core runs
+pub struct CpuSpeed;
+
+impl CpuSpeed {
+    pub fn open() -> Self {
+        Self
+    }
+
+    pub fn hertz(&self) -> Option<f32> {
+        let cores = folders("/sys/devices/system/cpu").into_iter();
+        let thousands = cores.filter_map(|core| number(core.join("cpufreq/scaling_cur_freq")));
+        let fastest = thousands.max_by(f64::total_cmp).map(|khz| khz * 1e3);
+        // virtual machines only have it here
+        let fastest = fastest.or_else(|| {
+            let text = read("/proc/cpuinfo")?;
+            let lines = text.lines().filter(|line| line.starts_with("cpu MHz"));
+            let mhz = lines.filter_map(|line| line.rsplit(' ').next()?.parse::<f64>().ok());
+            mhz.max_by(f64::total_cmp).map(|mhz| mhz * 1e6)
+        });
+        fastest.map(|hertz| hertz as f32)
+    }
+}
+
 #[derive(Default)]
 pub struct CpuMeter {
     idle: u64,
@@ -382,7 +408,7 @@ mod tests {
     #[test]
     fn memory_counts_what_is_still_available() {
         let text = "MemTotal:  1000 kB\nMemFree:  100 kB\nMemAvailable:  250 kB";
-        assert_eq!(memory_in(text), Some(0.75));
+        assert_eq!(memory_in(text), Some((0.75, 1_024_000)));
         assert_eq!(memory_in("nothing"), None);
     }
 
@@ -409,8 +435,9 @@ tmpfs /run tmpfs rw 0 0";
 
     #[test]
     fn this_computer_returns_sane_values() {
-        let memory = memory_load();
-        assert!(memory > 0.0 && memory <= 1.0);
+        let (used, all) = memory();
+        assert!(used > 0.0 && used <= 1.0 && all > 1 << 28);
+        assert!(CpuSpeed::open().hertz().map_or(true, |h| h > 1e8));
         assert!(CpuMeter::default().sample().is_some());
         let drives = drives();
         assert!(drives[0].name == "Disk" && drives[0].free > 0, "{drives:?}");

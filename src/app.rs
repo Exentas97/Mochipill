@@ -372,9 +372,11 @@ impl App {
             self.dirty = true;
         }
         self.model.set_services(&apps::open_services(), now);
+        let (memory, memory_size) = system::memory();
         let stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
-            memory: system::memory_load(),
+            memory,
+            memory_size,
             sensors: self.sensors.readings(),
             uptime_minutes: system::uptime_minutes(),
             charge: battery.map_or(0.0, |b| f32::from(b.percent) / 100.0),
