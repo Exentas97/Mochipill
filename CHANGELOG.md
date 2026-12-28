@@ -6,6 +6,28 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- CPU heat and case heat on the system page. On Windows they come from
+  LibreHardwareMonitor, HWiNFO, Core Temp, AIDA64 or MSI Afterburner if one is running.
+- Every drive is shown, not only the first two. With more than six, click the card to
+  see the rest. A drive that is almost full turns red.
+- The speed of the CPU, and how much memory is in use.
+
+### Changed
+
+- The system page is wide instead of tall, with numbers made of little lamps.
+- On a narrow screen everything is a little smaller, so the widest page still fits.
+- The 7 leans, so it no longer looks like a 1.
+
+### Removed
+
+- The speed of the GPU fan.
+
+### Fixed
+
+- Board heat stays hidden on computers that always report the same number.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

@@ -17,7 +17,7 @@ web view: one small program that draws itself.
 | <img src="docs/media.png" width="300" alt="Media pill"> | **Now playing** from Spotify, browsers and other players, with bars that follow the sound |
 | <img src="docs/spotify.png" width="300" alt="Green water pouring into the pill"><br><img src="docs/youtube.png" width="300" alt="YouTube connected, with the pill full and glowing red"> | **Spotify, YouTube, Netflix, Discord and Steam** pour into the island when you open them |
 | <img src="docs/dashboard.png" width="300" alt="Home page with time, CPU, RAM, weather and a quote"> | **Home** with the date, CPU and RAM, the weather and a quote for the day |
-| <img src="docs/system.png" width="300" alt="System page"> | **System**: GPU, temperatures, disk space, internet speed, battery and running time |
+| <img src="docs/system.png" width="300" alt="System page"> | **System**: CPU, GPU and RAM in little lamps, their heat, every drive, internet speed, battery and running time |
 | <img src="docs/calendar.png" width="300" alt="Calendar page"> | **Calendar** |
 | <img src="docs/tools.png" width="300" alt="Timer and power buttons"> | **Timer**, and buttons to lock, sleep and restart |
 | <img src="docs/clipboard.png" width="300" alt="Copied texts"> | **Clipboard history**: the last five copied texts, only kept in memory |
@@ -69,6 +69,21 @@ It starts by itself the next time you sign in. On other distributions, make
 - **Sweep the snow** off the closed pill with the mouse in winter.
 - **Notifications** from other apps are only read on your computer. Windows Settings,
   under Privacy, can stop apps from reading them.
+
+### CPU and case heat on Windows
+
+Windows does not tell apps how warm the CPU and the inside of the case are. If one of
+these programs is running, Mochipill reads it from there:
+
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+  (free and open source), after you turn on *Options > Remote Web Server > Run*. Keep
+  the port at 8085, and choose 127.0.0.1 as the interface so that only your own
+  computer can see it.
+- HWiNFO with *Shared Memory Support* turned on, Core Temp, AIDA64 with shared memory,
+  or MSI Afterburner. The last one and Core Temp only know the CPU.
+
+Without one, the page shows the speed of the CPU instead and leaves the case out. Which
+sensors there are depends on the motherboard. On Linux no other program is needed.
 
 ## Build
 

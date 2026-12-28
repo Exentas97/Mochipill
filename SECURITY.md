@@ -16,6 +16,9 @@ Fixes are made for the latest release only.
     match the checksum published with it.
   - Once you choose a city, it asks Open-Meteo for the weather there.
   - On Linux, some players give a web address for the album cover, which it loads.
+- On Windows, while the pill is open, it asks LibreHardwareMonitor on your own computer
+  (`127.0.0.1:8085`) for temperatures, and looks for the shared memory of HWiNFO, Core
+  Temp, AIDA64 and MSI Afterburner. It only reads, and nothing is sent anywhere.
 - On Windows, it writes one registry value, under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and only when you turn on
   startup in the installer. Uninstalling removes the value.
