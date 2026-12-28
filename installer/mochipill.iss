@@ -5,6 +5,10 @@
   #error AppExe is not set. Use installer\build.ps1.
 #endif
 
+#ifndef HeatSetup
+  #error HeatSetup is not set. Use installer\build.ps1.
+#endif
+
 #define Repo "https://github.com/Exentas97/Mochipill"
 
 [Setup]
@@ -37,8 +41,11 @@ OutputBaseFilename=mochipill-setup
 [Tasks]
 Name: startup; Description: "Start Mochipill with Windows"
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+Name: heat; Description: "Show CPU and case heat (asks for an administrator, installs the PawnIO sensor driver)"; Flags: unchecked; Check: IsX64OS
 
 [Files]
+; it needs an administrator, so it is a setup of its own
+Source: "{#HeatSetup}"; DestName: "mochipill-heat-setup.exe"; Flags: dontcopy
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "mochipill.exe"; Flags: ignoreversion
 Source: "mochipill.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -59,6 +66,7 @@ Filename: "{app}\mochipill.exe"; Flags: nowait skipifnotsilent; Check: WasUpdate
 const
   WM_CLOSE = $0010;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  HeatKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Mochipill Heat_is1';
 
 function WasUpdate(): Boolean;
 begin
@@ -97,10 +105,69 @@ begin
       mbError, MB_OK, IDOK);
 end;
 
+function HeatVersion(): String;
+begin
+  Result := '';
+  RegQueryStringValue(HKLM64, HeatKey, 'DisplayVersion', Result);
+end;
+
+// -1 when people said no
+function RunAsAdmin(const FileName, Params: String): Integer;
+begin
+  if not ShellExec('runas', FileName, Params, '', SW_SHOW, ewWaitUntilTerminated, Result) then
+    Result := -1;
+end;
+
+procedure InstallHeat();
+var
+  Code: Integer;
+  Text: String;
+begin
+  ExtractTemporaryFile('mochipill-heat-setup.exe');
+  Code := RunAsAdmin(ExpandConstant('{tmp}\mochipill-heat-setup.exe'),
+    '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTEXITCODE=3010');
+  Log('Heat setup returned ' + IntToStr(Code));
+  case Code of
+    0: exit;
+    3010: Text := 'Restart the computer once to see CPU and case heat.';
+  else
+    Text := 'Mochipill is installed, but it cannot show CPU and case heat yet. Run this setup again to try once more.';
+  end;
+  SuppressibleMsgBox(Text, mbInformation, MB_OK, IDOK);
+end;
+
+procedure RemoveHeat(Silent: Boolean);
+var
+  Command, Params: String;
+begin
+  if not RegQueryStringValue(HKLM64, HeatKey, 'UninstallString', Command) then
+    exit;
+  Params := '/SILENT /NORESTART';
+  if Silent then
+    Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
+  Log('Heat uninstaller returned ' + IntToStr(RunAsAdmin(RemoveQuotes(Command), Params)));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  if WizardIsTaskSelected('heat') then
+  begin
+    // updates only ask again when this part has changed
+    if HeatVersion() <> '{#HeatVersion}' then
+      InstallHeat();
+  end
+  else if (HeatVersion() <> '') and not WizardSilent() then
+    RemoveHeat(False);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: String;
 begin
+  if (CurUninstallStep = usPostUninstall) and (HeatVersion() <> '') then
+    RemoveHeat(UninstallSilent());
   if CurUninstallStep = usUninstall then
     if RegQueryStringValue(HKCU, RunKey, 'Mochipill', Command) then
       if CompareText(RemoveQuotes(Command), ExpandConstant('{app}\mochipill.exe')) = 0 then
