@@ -41,7 +41,6 @@ OutputBaseFilename=mochipill-setup
 [Tasks]
 Name: startup; Description: "Start Mochipill with Windows"
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
-Name: heat; Description: "Show CPU and case heat (asks for an administrator, installs the PawnIO sensor driver)"; Flags: unchecked; Check: IsX64OS
 
 [Files]
 ; it needs an administrator, so it is a setup of its own
@@ -66,6 +65,7 @@ Filename: "{app}\mochipill.exe"; Flags: nowait skipifnotsilent; Check: WasUpdate
 const
   WM_CLOSE = $0010;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  OwnKey = 'Software\Mochipill';
   HeatKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Mochipill Heat_is1';
 
 function WasUpdate(): Boolean;
@@ -131,35 +131,49 @@ begin
     0: exit;
     3010: Text := 'Restart the computer once to see CPU and case heat.';
   else
-    Text := 'Mochipill is installed, but it cannot show CPU and case heat yet. Run this setup again to try once more.';
+    Text := 'Mochipill is installed, but without CPU and case heat. Run this setup again if you want to add it.';
   end;
   SuppressibleMsgBox(Text, mbInformation, MB_OK, IDOK);
 end;
 
-procedure RemoveHeat(Silent: Boolean);
+procedure RemoveHeat();
 var
   Command, Params: String;
 begin
   if not RegQueryStringValue(HKLM64, HeatKey, 'UninstallString', Command) then
     exit;
   Params := '/SILENT /NORESTART';
-  if Silent then
+  if UninstallSilent() then
     Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
   Log('Heat uninstaller returned ' + IntToStr(RunAsAdmin(RemoveQuotes(Command), Params)));
 end;
 
+// a silent update does not bring back what people refused or removed
+function WantsHeat(): Boolean;
+begin
+  Result := IsX64OS and (HeatVersion() <> '{#HeatVersion}');
+  if Result and WizardSilent() and (HeatVersion() = '') then
+    Result := not RegValueExists(HKCU, OwnKey, 'HeatOffered');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep <> ssPostInstall then
-    exit;
-  if WizardIsTaskSelected('heat') then
+  if (CurStep = ssPostInstall) and WantsHeat() then
   begin
-    // updates only ask again when this part has changed
-    if HeatVersion() <> '{#HeatVersion}' then
-      InstallHeat();
-  end
-  else if (HeatVersion() <> '') and not WizardSilent() then
-    RemoveHeat(False);
+    RegWriteStringValue(HKCU, OwnKey, 'HeatOffered', '{#HeatVersion}');
+    InstallHeat();
+  end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoDirInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then
+    Result := Result + MemoTasksInfo + NewLine + NewLine;
+  if WantsHeat() then
+    Result := Result + 'CPU and case heat:' + NewLine
+      + Space + 'Adds a small service and PawnIO, a signed sensor driver.' + NewLine
+      + Space + 'Windows asks for an administrator. Say No to leave this out.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -167,7 +181,9 @@ var
   Command: String;
 begin
   if (CurUninstallStep = usPostUninstall) and (HeatVersion() <> '') then
-    RemoveHeat(UninstallSilent());
+    RemoveHeat();
+  if CurUninstallStep = usPostUninstall then
+    RegDeleteKeyIncludingSubkeys(HKCU, OwnKey);
   if CurUninstallStep = usUninstall then
     if RegQueryStringValue(HKCU, RunKey, 'Mochipill', Command) then
       if CompareText(RemoveQuotes(Command), ExpandConstant('{app}\mochipill.exe')) = 0 then

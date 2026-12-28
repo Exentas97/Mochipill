@@ -1,5 +1,5 @@
 // windows keeps the heat of the processor and the case to itself. our own service knows
-// it, if people ticked that in the installer. without it, another program may know.
+// it, unless people said no in the installer. without it, another program may know.
 // these only look, nothing is changed there
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

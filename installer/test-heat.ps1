@@ -1,4 +1,4 @@
-# the tick box for cpu and case heat. installs a driver, so only for test computers
+# cpu and case heat. installs a driver, so only for test computers
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 if (-not $env:CI) { throw 'This test installs and removes a driver. It only runs on GitHub.' }
@@ -23,10 +23,7 @@ function Invoke-Setup($file, $arguments) {
 }
 function Get-Heat { Get-CimInstance Win32_Service -Filter "Name='MochipillHeat'" }
 
-Confirm-That 'setup without the tick succeeds' ((Invoke-Setup $setup $silent) -eq 0)
-Confirm-That 'it leaves the service out' (-not (Get-Heat))
-
-Confirm-That 'setup with the tick succeeds' ((Invoke-Setup $setup ($silent + '/MERGETASKS=heat')) -eq 0)
+Confirm-That 'setup succeeds' ((Invoke-Setup $setup $silent) -eq 0)
 $first = Get-Heat
 Confirm-That 'the service runs' ($first.State -eq 'Running' -and $first.StartMode -eq 'Auto')
 Confirm-That 'its path is quoted' ($first.PathName -eq "`"$heat\mochipill-heat.exe`"")
@@ -40,6 +37,14 @@ Confirm-That 'the pill gets an answer' ($LASTEXITCODE -eq 0)
 
 Confirm-That 'an update succeeds' ((Invoke-Setup $setup $silent) -eq 0)
 Confirm-That 'it leaves the service alone' ((Get-Heat).ProcessId -eq $first.ProcessId)
+
+Confirm-That 'the service can be removed alone' ((Invoke-Setup "$heat\unins000.exe" $silent) -eq 0)
+for ($i = 0; $i -lt 100 -and ((Get-Heat) -or (Test-Path $heat)); $i++) { Start-Sleep -Milliseconds 200 }
+Confirm-That 'an update after that succeeds' ((Invoke-Setup $setup $silent) -eq 0)
+Confirm-That 'it does not bring the service back' (-not (Get-Heat))
+Remove-Item HKCU:\Software\Mochipill
+Confirm-That 'a new setup succeeds' ((Invoke-Setup $setup $silent) -eq 0)
+Confirm-That 'it has the service again' ((Get-Heat).State -eq 'Running')
 
 Confirm-That 'uninstall succeeds' ((Invoke-Setup "$app\unins000.exe" $silent) -eq 0)
 for ($i = 0; $i -lt 100 -and ((Get-Heat) -or (Test-Path $heat)); $i++) { Start-Sleep -Milliseconds 200 }
