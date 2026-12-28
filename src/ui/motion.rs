@@ -190,7 +190,7 @@ impl Motion {
         self.set_paused(!model.is_playing());
         let level = model.volume.map_or(0.0, |v| v.level);
         self.set_volume(level, model.volume_changed());
-        self.set_stats(model.stats);
+        self.set_stats(&model.stats);
         self.set_tab(model);
         self.set_timer(model, now);
         self.set_clips(model);
@@ -320,7 +320,7 @@ impl Motion {
         }
     }
 
-    fn set_stats(&mut self, stats: Stats) {
+    fn set_stats(&mut self, stats: &Stats) {
         let hidden = self.open == 0.0 && self.view != View::Game;
         for (spring, value) in self.stats.iter_mut().zip(stats.shares()) {
             spring.target = value * 100.0;

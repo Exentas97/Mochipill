@@ -146,15 +146,28 @@ impl Battery {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drive {
-    pub letter: char,
+    pub name: String,
     pub used: f32,
     // in bytes
     pub free: u64,
+    pub total: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+impl Drive {
+    // none if there is nothing in it
+    pub fn new(name: String, free: u64, total: u64) -> Option<Self> {
+        (total > 0).then(|| Self {
+            name,
+            used: (1.0 - free as f64 / total as f64).clamp(0.0, 1.0) as f32,
+            free,
+            total,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
     pub cpu: f32,
     pub memory: f32,
@@ -184,7 +197,7 @@ pub const SHARES: usize = 11;
 impl Stats {
     // everything that is drawn as a bar
     pub fn shares(&self) -> [f32; SHARES] {
-        let [first, second] = self.sensors.drives.map(|d| d.map_or(0.0, |d| d.used));
+        let used = |i: usize| self.sensors.drives.get(i).map_or(0.0, |d| d.used);
         let [down, up] = self.sensors.network.map(speed_share);
         let gpu = self.sensors.gpu.unwrap_or(0.0);
         let zone = self.sensors.zone_degrees.unwrap_or(0.0) / 100.0;
@@ -193,8 +206,8 @@ impl Stats {
         [
             self.cpu,
             self.memory,
-            first,
-            second,
+            used(0),
+            used(1),
             down,
             up,
             gpu,
@@ -654,7 +667,7 @@ impl Model {
         let heat = sensors.card.degrees.map(|_| Fact::GpuHeat);
         let zone = sensors.zone_degrees.map(|_| Fact::ZoneHeat);
         let fan = sensors.card.fan_rpm.map(|_| Fact::Fan);
-        let drives = (0..2).filter(|&i| sensors.drives[i].is_some());
+        let drives = 0..sensors.drives.len().min(2);
         let rows = [
             vec![Fact::Cpu, Fact::Memory],
             gpu.into_iter().chain(heat).collect(),
@@ -677,8 +690,8 @@ impl Model {
     }
 
     pub fn set_stats(&mut self, stats: Stats, now: f64) {
-        self.stats = stats;
         let shares = [("CPU", stats.cpu), ("RAM", stats.memory)];
+        self.stats = stats;
         for (busy, (name, share)) in self.busy.iter_mut().zip(shares) {
             if busy.check(share, now) && self.settings.tell_busy {
                 let text = format!("{name} at {:.0}%", share * 100.0);

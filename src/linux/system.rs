@@ -184,18 +184,83 @@ fn memory_in(text: &str) -> Option<f32> {
     Some(1.0 - line("MemAvailable:")? / line("MemTotal:")?)
 }
 
-// the system disk, and the home folder if it has its own
-pub fn drives() -> [Option<Drive>; 2] {
+// the system disk, then the home folder if it has its own, then the rest
+pub fn drives() -> Vec<Drive> {
+    let text = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let home = std::env::var("HOME").unwrap_or_default();
-    let system = space("/");
-    let own = space(&home).filter(|(id, ..)| system.map_or(true, |(first, ..)| first != *id));
-    let drive = |letter| move |(_, used, free)| Drive { letter, used, free };
-    [system.map(drive('/')), own.map(drive('~'))]
+    disks_in(&text, &home)
+        .into_iter()
+        .filter_map(|(name, place)| {
+            let (free, total) = space(&place)?;
+            Drive::new(name, free, total)
+        })
+        .collect()
 }
 
-fn space(path: &str) -> Option<(u64, f32, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let id = fs::metadata(path).ok()?.dev();
+// name and folder of every real disk
+fn disks_in(mounts: &str, home: &str) -> Vec<(String, String)> {
+    const PICTURES: [&str; 3] = ["squashfs", "iso9660", "erofs"];
+    let mut found: Vec<(String, String)> = mounts
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split(' ');
+            let (disk, place, kind) = (words.next()?, words.next()?, words.next()?);
+            // a pool can have many parts, all with the same room
+            let disk = if kind == "zfs" {
+                disk.split('/').next()?
+            } else {
+                disk
+            };
+            let real = disk.starts_with("/dev/") && !disk.starts_with("/dev/loop");
+            let real = (real && !PICTURES.contains(&kind)) || kind == "zfs" || place == "/";
+            let place = plain(place);
+            let ours = place.starts_with("/boot") || place.starts_with("/efi");
+            (real && !ours).then(|| (disk.to_owned(), place))
+        })
+        .collect();
+    let holds_home = |place: &str| {
+        let inside = home.strip_prefix(place);
+        place != "/" && inside.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    found.sort_by_key(|(_, place)| (place != "/", !holds_home(place), place.clone()));
+    let mut seen = Vec::new();
+    found.retain(|(disk, _)| {
+        let new = !seen.contains(disk);
+        seen.push(disk.clone());
+        new
+    });
+    let name = |place: &str| match place {
+        "/" => "Disk".to_owned(),
+        home if holds_home(home) => "Home".to_owned(),
+        other => other.rsplit('/').next().unwrap_or(other).to_owned(),
+    };
+    let named = found.into_iter().map(|(_, place)| (name(&place), place));
+    named.collect()
+}
+
+// spaces are written as \040 there
+fn plain(place: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = place.as_bytes();
+    while let Some((&first, more)) = rest.split_first() {
+        let code = more.get(..3).and_then(|c| std::str::from_utf8(c).ok());
+        let code = code.and_then(|c| u8::from_str_radix(c, 8).ok());
+        match code.filter(|_| first == b'\\') {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &more[3..];
+            }
+            None => {
+                bytes.push(first);
+                rest = more;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+// free and all of it, in bytes
+fn space(path: &str) -> Option<(u64, u64)> {
     let path = CString::new(path).ok()?;
     let disk = unsafe {
         let mut disk: libc::statvfs = std::mem::zeroed();
@@ -205,9 +270,7 @@ fn space(path: &str) -> Option<(u64, f32, u64)> {
         disk
     };
     let block = disk.f_frsize as u64;
-    let (total, free) = (disk.f_blocks as u64, disk.f_bavail as u64);
-    let used = 1.0 - free as f32 / total.max(1) as f32;
-    Some((id, used, free * block))
+    Some((disk.f_bavail as u64 * block, disk.f_blocks as u64 * block))
 }
 
 // the folder of the session is made when someone signs in
@@ -324,11 +387,33 @@ mod tests {
     }
 
     #[test]
+    fn every_real_disk_is_found_once() {
+        let mounts = "\
+proc /proc proc rw 0 0
+/dev/nvme0n1p2 / ext4 rw 0 0
+/dev/nvme0n1p1 /boot/efi vfat rw 0 0
+/dev/loop3 /snap/core22/1 squashfs ro 0 0
+/dev/sdc1 /media/sam/My\\040Passport ntfs3 rw 0 0
+/dev/sdb1 /home btrfs rw,subvol=/@home 0 0
+/dev/sdb1 /var/cache btrfs rw,subvol=/@cache 0 0
+tank/games /mnt/games zfs rw 0 0
+tank/films /mnt/films zfs rw 0 0
+server:/files /mnt/nas nfs4 rw 0 0
+tmpfs /run tmpfs rw 0 0";
+        let found = disks_in(mounts, "/home/sam");
+        let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["Disk", "Home", "My Passport", "films"]);
+        assert_eq!(found[2].1, "/media/sam/My Passport");
+        assert_eq!(disks_in("overlay / overlay rw 0 0", "/root").len(), 1);
+    }
+
+    #[test]
     fn this_computer_returns_sane_values() {
         let memory = memory_load();
         assert!(memory > 0.0 && memory <= 1.0);
         assert!(CpuMeter::default().sample().is_some());
-        assert!(drives()[0].is_some_and(|d| d.free > 0 && d.used <= 1.0));
+        let drives = drives();
+        assert!(drives[0].name == "Disk" && drives[0].free > 0, "{drives:?}");
         assert!(today().year > 2025 && !date_text().is_empty());
         assert!((0.0..=1.0).contains(&next_second()));
         assert!(traffic().is_some());

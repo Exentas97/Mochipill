@@ -7,10 +7,11 @@ use crate::platform::gpu::{self, Card, Gpu, Zones};
 use crate::platform::system::{self, now};
 
 const EVERY: Duration = Duration::from_secs(1);
+const DRIVES_EVERY: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readings {
-    pub drives: [Option<Drive>; 2],
+    pub drives: Vec<Drive>,
     // bytes per second, down and up
     pub network: [f32; 2],
     pub gpu: Option<f32>,
@@ -18,46 +19,38 @@ pub struct Readings {
     pub zone_degrees: Option<f32>,
 }
 
-// reads the slow things on its own thread, and only while someone is looking
+type State = Mutex<Readings>;
+
+// reads the slow things on other threads, and only while someone is looking
 pub struct Sensors {
-    state: Arc<Mutex<Readings>>,
-    looking: Sender<bool>,
+    state: Arc<State>,
+    readers: [Sender<bool>; 2],
     on: bool,
 }
 
 impl Sensors {
-    pub fn start(wake: impl Fn() + Send + 'static) -> Self {
-        let state = Arc::new(Mutex::new(Readings::default()));
-        let (looking, changes) = channel();
-        let shared = state.clone();
-        std::thread::spawn(move || {
-            let mut network = Network::default();
-            let mut graphics = None;
-            let mut zones = None;
-            while let Ok(mut on) = changes.recv() {
-                while on {
-                    let new = Readings {
-                        drives: system::drives(),
-                        network: network.speed(),
-                        gpu: graphics.get_or_insert_with(Gpu::open).load(),
-                        card: gpu::card(),
-                        zone_degrees: zones.get_or_insert_with(Zones::open).degrees(),
-                    };
-                    *shared.lock().unwrap() = new;
-                    wake();
-                    match changes.recv_timeout(EVERY) {
-                        Ok(changed) => on = changed,
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-                graphics = None;
-                zones = None;
+    pub fn start(wake: impl Fn() + Send + Clone + 'static) -> Self {
+        let state = Arc::<State>::default();
+        let quick = reader(EVERY, &state, wake.clone(), || {
+            let (mut network, graphics, zones) = (Network::default(), Gpu::open(), Zones::open());
+            move |state: &State| {
+                let (speed, load) = (network.speed(), graphics.load());
+                let (card, zone) = (gpu::card(), zones.degrees());
+                let mut all = state.lock().unwrap();
+                (all.network, all.gpu) = (speed, load);
+                (all.card, all.zone_degrees) = (card, zone);
+            }
+        });
+        // a sleeping disk can take seconds to answer, so it gets its own
+        let drives = reader(DRIVES_EVERY, &state, wake, || {
+            |state: &State| {
+                let drives = system::drives();
+                state.lock().unwrap().drives = drives;
             }
         });
         Self {
             state,
-            looking,
+            readers: [quick, drives],
             on: false,
         }
     }
@@ -65,13 +58,41 @@ impl Sensors {
     pub fn look(&mut self, on: bool) {
         if on != self.on {
             self.on = on;
-            let _ = self.looking.send(on);
+            for reader in &self.readers {
+                let _ = reader.send(on);
+            }
         }
     }
 
     pub fn readings(&self) -> Readings {
-        *self.state.lock().unwrap()
+        self.state.lock().unwrap().clone()
     }
+}
+
+// what `open` gives back is dropped again when nobody looks
+fn reader<R: FnMut(&State)>(
+    every: Duration,
+    state: &Arc<State>,
+    wake: impl Fn() + Send + 'static,
+    open: impl Fn() -> R + Send + 'static,
+) -> Sender<bool> {
+    let (looking, changes) = channel();
+    let state = state.clone();
+    std::thread::spawn(move || {
+        while let Ok(mut on) = changes.recv() {
+            let mut read = None;
+            while on {
+                read.get_or_insert_with(&open)(&state);
+                wake();
+                match changes.recv_timeout(every) {
+                    Ok(changed) => on = changed,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        }
+    });
+    looking
 }
 
 #[derive(Default)]
@@ -114,7 +135,15 @@ mod tests {
     }
 
     #[test]
-    fn reads_this_computer() {
+    fn reads_only_while_someone_looks() {
+        let (tell, told) = channel();
+        let mut sensors = Sensors::start(move || tell.send(()).unwrap_or_default());
+        let wait = |time| told.recv_timeout(Duration::from_secs(time)).is_ok();
+        assert!(!wait(0) && sensors.readings() == Readings::default());
+        sensors.look(true);
+        while sensors.readings().drives.is_empty() {
+            assert!(wait(20));
+        }
         assert!(system::traffic().is_some());
     }
 }

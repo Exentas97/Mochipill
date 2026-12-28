@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
+use windows::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfo, WTSINFOW,
@@ -158,26 +159,33 @@ pub fn memory_load() -> f32 {
     }
 }
 
-// the windows drive and the next one
-pub fn drives() -> [Option<Drive>; 2] {
+// sticks and memory cards too, but nothing from the network
+pub fn drives() -> Vec<Drive> {
+    const REMOVABLE: u32 = 2;
     const FIXED: u32 = 3;
-    let present = unsafe { GetLogicalDrives() };
-    let mut found = ('A'..='Z')
+    let present = unsafe {
+        // an empty card reader would ask for a disk otherwise
+        let _ = SetThreadErrorMode(SEM_FAILCRITICALERRORS, None);
+        GetLogicalDrives()
+    };
+    ('A'..='Z')
         .enumerate()
         .filter(|(i, _)| present & (1 << i) != 0)
         .filter_map(|(_, letter)| {
             let root = HSTRING::from(format!("{letter}:\\"));
             let (mut free, mut total) = (0, 0);
             unsafe {
-                if GetDriveTypeW(&root) != FIXED {
-                    return None;
+                match GetDriveTypeW(&root) {
+                    FIXED => {}
+                    // a and b are floppies, and those would rattle
+                    REMOVABLE if letter > 'B' => {}
+                    _ => return None,
                 }
                 GetDiskFreeSpaceExW(&root, None, Some(&mut total), Some(&mut free)).ok()?;
             }
-            let used = 1.0 - free as f32 / total.max(1) as f32;
-            Some(Drive { letter, used, free })
-        });
-    [found.next(), found.next()]
+            Drive::new(format!("{letter}:"), free, total)
+        })
+        .collect()
 }
 
 pub fn seconds_since_sign_in() -> Option<f64> {
@@ -333,6 +341,11 @@ mod tests {
         let memory = memory_load();
         assert!(memory > 0.0 && memory <= 1.0);
         assert!(CpuMeter::default().sample().is_some());
+        let drives = drives();
+        assert!(!drives.is_empty());
+        for d in drives {
+            assert!(d.free <= d.total && d.name.ends_with(':'), "{d:?}");
+        }
     }
 
     #[test]

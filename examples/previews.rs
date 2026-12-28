@@ -75,10 +75,14 @@ fn main() -> Result<()> {
                 fan_rpm: Some(1240.0),
             },
             zone_degrees: Some(47.0),
-            drives: [('C', 0.71, 268), ('D', 0.34, 1264)].map(|(letter, used, gb)| {
-                let free = gb << 30;
-                Some(Drive { letter, used, free })
-            }),
+            drives: [("C:", 0.71, 924), ("D:", 0.34, 1915)]
+                .map(|(name, used, gb)| Drive {
+                    name: name.to_owned(),
+                    used,
+                    free: ((1.0 - used) * gb as f32) as u64 * (1 << 30),
+                    total: gb << 30,
+                })
+                .to_vec(),
         },
     };
     let charging = Battery {

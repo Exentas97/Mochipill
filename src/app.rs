@@ -375,7 +375,7 @@ impl App {
         let stats = Stats {
             cpu: self.cpu.sample().unwrap_or(0.0),
             memory: system::memory_load(),
-            sensors: self.model.stats.sensors,
+            sensors: self.sensors.readings(),
             uptime_minutes: system::uptime_minutes(),
             charge: battery.map_or(0.0, |b| f32::from(b.percent) / 100.0),
         };
