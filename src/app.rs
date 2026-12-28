@@ -379,7 +379,7 @@ impl App {
             memory_size,
             sensors: self.sensors.readings(),
             uptime_minutes: system::uptime_minutes(),
-            charge: battery.map_or(0.0, |b| f32::from(b.percent) / 100.0),
+            charge: battery.map(|b| f32::from(b.percent) / 100.0),
         };
         self.model.set_stats(stats, now);
         // the installer should have closed us by now

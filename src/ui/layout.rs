@@ -12,8 +12,6 @@ pub const TOP: f32 = 12.0;
 pub struct Room {
     pub clock: f32,
     pub note: f32,
-    // how many rows the system page has
-    pub rows: f32,
     pub clips: f32,
     // extra height of the home page
     pub home: f32,
@@ -24,7 +22,6 @@ pub struct Room {
 pub const USUAL: Room = Room {
     clock: 108.0,
     note: 180.0,
-    rows: 8.0,
     clips: 5.0,
     home: 0.0,
     game: 206.0,
@@ -67,7 +64,7 @@ pub fn size(view: View, room: Room) -> (f32, f32) {
         View::Call => (308.0, 60.0),
         View::Dashboard => (348.0, 106.0 + room.home + STRIP),
         View::Player => (372.0, 184.0 + STRIP),
-        View::System => (372.0, 22.0 + room.rows * ROW + STRIP),
+        View::System => (600.0, 166.0 + STRIP),
         View::Calendar => (328.0, 192.0 + STRIP),
         View::Tools => (348.0, 176.0 + STRIP),
         View::Clipboard => (348.0, 56.0 + room.clips.max(1.0) * CLIP + STRIP),
@@ -294,15 +291,35 @@ pub fn tab_at(pill: Rect, count: usize, point: (f32, f32)) -> Option<usize> {
     (0..count).find(|&i| tab(pill, tab_offset(i, count)).contains(point))
 }
 
-pub const ROW: f32 = 42.0;
+// from one number of the system page to the next
+pub const NUMBER: f32 = 103.0;
+// how many drives fit on the card at once
+pub const DRIVES: usize = 6;
 
-// a cell of the system page, or both of a row
-pub fn system_cell(row: usize, column: usize, wide: bool) -> Rect {
-    let p = content(View::System);
-    let w = (p.w - 48.0 - 24.0) / 2.0;
-    let x = p.x + 24.0 + column as f32 * (w + 24.0);
-    let w = if wide { p.w - 48.0 } else { w };
-    Rect::new(x, p.y + 16.0 + row as f32 * ROW, w, 20.0)
+// takes the room of the graphics card if there is none, `gone` is 1 then
+pub fn storage_card(gone: f32) -> Rect {
+    let p = target(View::System, USUAL);
+    let more = NUMBER * gone;
+    Rect::new(p.x + 336.0 - more, p.y + 44.0, 240.0 + more, 92.0)
+}
+
+// up to three below each other, then two in a row. the next page is one card lower
+pub fn drive_row(card: Rect, count: usize, i: usize) -> Rect {
+    const GAP: f32 = 20.0;
+    let columns = if count > 3 { 2 } else { 1 };
+    let rows = count.div_ceil(columns).min(DRIVES / 2);
+    let (high, step) = match rows {
+        1 => (42.0, 0.0),
+        2 => (22.0, 40.0),
+        _ => (19.0, 27.0),
+    };
+    let dots = if count > DRIVES { 8.0 } else { 0.0 };
+    let all = high + step * (rows - 1) as f32;
+    let w = (card.w - 30.0 - dots - GAP * (columns - 1) as f32) / columns as f32;
+    let (page, i) = (i / DRIVES, i % DRIVES);
+    let x = card.x + 15.0 + (i % columns) as f32 * (w + GAP);
+    let y = card.y + (card.h - all) / 2.0 + (i / columns) as f32 * step;
+    Rect::new(x, y + page as f32 * card.h, w, high)
 }
 
 pub fn month_arrows() -> [Rect; 2] {
@@ -555,6 +572,26 @@ mod tests {
         for (from, to) in [(View::Clock, View::Media), (View::Media, View::Clock)] {
             assert_eq!(roll(from, to, 0.0).0, 0.0);
             assert_eq!(roll(from, to, 1.0).1, 0.0);
+        }
+    }
+
+    #[test]
+    fn any_number_of_drives_fits_the_card() {
+        for card in [storage_card(0.0), storage_card(1.0)] {
+            let p = target(View::System, USUAL);
+            assert!(card.x > p.x && card.x + card.w < p.x + p.w);
+            for count in 1..=26 {
+                let rows: Vec<_> = (0..count).map(|i| drive_row(card, count, i)).collect();
+                for (i, r) in rows.iter().enumerate() {
+                    let y = r.y - (i / DRIVES) as f32 * card.h;
+                    assert!(r.w > 80.0 && r.x > card.x && r.x + r.w < card.x + card.w);
+                    assert!(y > card.y + 5.0 && y + r.h < card.y + card.h - 5.0);
+                    for other in &rows[..i] {
+                        let beside = other.x + other.w < r.x || r.x + r.w < other.x;
+                        assert!(beside || other.y + other.h < r.y, "{count} {i}");
+                    }
+                }
+            }
         }
     }
 

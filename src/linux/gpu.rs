@@ -10,7 +10,6 @@ const HEAT: &str = "/sys/class/hwmon";
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Card {
     pub degrees: Option<f32>,
-    pub fan_rpm: Option<f32>,
 }
 
 // amd says how busy it is in a file, nvidia has a tool for it
@@ -28,6 +27,13 @@ impl Gpu {
         let busy = busy.map(|percent| percent as f32).or_else(|| nvidia(0));
         busy.map(|percent| (percent / 100.0).clamp(0.0, 1.0))
     }
+
+    // in bytes
+    pub fn memory(&self) -> Option<u64> {
+        let mut cards = folders(CARDS).into_iter();
+        let used = cards.find_map(|card| number(card.join("device/mem_info_vram_used")));
+        used.map(|bytes| bytes as u64)
+    }
 }
 
 pub fn card() -> Card {
@@ -37,11 +43,10 @@ pub fn card() -> Card {
         degrees: of("temp1_input")
             .map(|t| (t / 1000.0) as f32)
             .or_else(|| nvidia(1)),
-        fan_rpm: of("fan1_input").map(|rpm| rpm as f32),
     }
 }
 
-// the heat of the processor or the board
+// the board itself, the processor has its own sensors
 pub struct Zones;
 
 impl Zones {
@@ -50,7 +55,7 @@ impl Zones {
     }
 
     pub fn degrees(&self) -> Option<f32> {
-        let folder = sensor(&["coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz"])?;
+        let folder = sensor(&["acpitz"])?;
         Some((number(folder.join("temp1_input"))? / 1000.0) as f32)
     }
 }

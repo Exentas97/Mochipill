@@ -1,7 +1,8 @@
-use crate::model::{Model, Stats, Update, View, SHARES};
+use crate::model::{Drive, Model, Stats, Update, View, GAUGES};
 use crate::season::Season;
 use crate::settings::Theme;
 use crate::ui::anim::{ease, RectSpring, Spring};
+use crate::ui::dots::Dots;
 use crate::ui::layout::{self, is_small, Control, Rect, Room};
 use crate::ui::render::Frame;
 use crate::ui::scene::Scene;
@@ -29,6 +30,13 @@ fn there_and_back(t: f64, distance: f32) -> f32 {
     distance * (ease((t - REST) / there) - ease((t - REST * 2.0 - there) / back))
 }
 
+// a drive as the page shows it now
+pub struct Shown {
+    pub drive: Drive,
+    // in percent
+    pub used: Spring,
+}
+
 pub struct Motion {
     view: View,
     from: View,
@@ -46,8 +54,13 @@ pub struct Motion {
     paused: Spring,
     volume: Spring,
     volume_seen: Spring,
-    // in percent
-    stats: [Spring; SHARES],
+    // in percent, and how visible each of them is
+    stats: [Spring; GAUGES],
+    known: [Spring; GAUGES],
+    dots: [Dots; 3],
+    drives: Vec<Shown>,
+    drives_seen: Spring,
+    drives_page: Spring,
     // how far the song bar still is from the real position
     behind: Spring,
     muted: Spring,
@@ -115,7 +128,12 @@ impl Motion {
             paused: Spring::smooth(0.0),
             volume: Spring::smooth(0.0),
             volume_seen: Spring::smooth(0.0),
-            stats: [Spring::gentle(0.0); SHARES],
+            stats: [Spring::gentle(0.0); GAUGES],
+            known: [Spring::smooth(1.0); GAUGES],
+            dots: Default::default(),
+            drives: Vec::new(),
+            drives_seen: Spring::smooth(1.0),
+            drives_page: Spring::fluid(0.0),
             behind: Spring::gentle(0.0),
             muted: Spring::smooth(0.0),
             installing: Spring::smooth(0.0),
@@ -191,6 +209,7 @@ impl Motion {
         let level = model.volume.map_or(0.0, |v| v.level);
         self.set_volume(level, model.volume_changed());
         self.set_stats(&model.stats);
+        self.set_drives(model);
         self.set_tab(model);
         self.set_timer(model, now);
         self.set_clips(model);
@@ -322,11 +341,59 @@ impl Motion {
 
     fn set_stats(&mut self, stats: &Stats) {
         let hidden = self.open == 0.0 && self.view != View::Game;
-        for (spring, value) in self.stats.iter_mut().zip(stats.shares()) {
-            spring.target = value * 100.0;
-            if hidden {
-                spring.value = spring.target;
+        let both = self.stats.iter_mut().zip(&mut self.known);
+        for ((spring, known), value) in both.zip(stats.gauges()) {
+            known.target = if value.is_some() { 1.0 } else { 0.0 };
+            // what is lost keeps its last number while it fades away
+            if let Some(value) = value {
+                spring.target = value * 100.0;
+                if hidden || known.value < 0.01 {
+                    spring.value = spring.target;
+                }
             }
+            if hidden {
+                known.value = known.target;
+            }
+        }
+        let shares = [stats.cpu, stats.sensors.gpu.unwrap_or(0.0), stats.memory];
+        for (dots, share) in self.dots.iter_mut().zip(shares) {
+            dots.show(share);
+            if hidden {
+                dots.jump();
+            }
+        }
+    }
+
+    // when one is plugged in or out, the old list fades before the new one comes
+    fn set_drives(&mut self, model: &Model) {
+        let new = &model.stats.sensors.drives;
+        let hidden = self.open == 0.0;
+        let names = self.drives.iter().map(|shown| &shown.drive.name);
+        let mut same = names.eq(new.iter().map(|drive| &drive.name));
+        if !same && (hidden || self.drives.is_empty() || self.drives_seen.value < 0.01) {
+            if self.drives.is_empty() {
+                self.drives_seen.value = 0.0;
+            }
+            let shown = |drive: &Drive| Shown {
+                drive: drive.clone(),
+                used: Spring::gentle(drive.used * 100.0),
+            };
+            self.drives = new.iter().map(shown).collect();
+            same = true;
+        }
+        if same {
+            for (shown, drive) in self.drives.iter_mut().zip(new) {
+                shown.used.target = drive.used * 100.0;
+                if shown.drive != *drive {
+                    shown.drive = drive.clone();
+                }
+            }
+            self.drives_page.target = model.drives_page() as f32;
+        }
+        self.drives_seen.target = if same { 1.0 } else { 0.0 };
+        if hidden {
+            self.drives_seen.value = self.drives_seen.target;
+            self.drives_page.value = self.drives_page.target;
         }
     }
 
@@ -441,13 +508,20 @@ impl Motion {
             &mut self.clips_moved,
             &mut self.clips_gone,
             &mut self.timer_behind,
+            &mut self.drives_seen,
+            &mut self.drives_page,
         ]
         .into_iter()
         .chain(&mut self.stats)
+        .chain(&mut self.known)
+        .chain(self.drives.iter_mut().map(|shown| &mut shown.used))
         .chain(&mut self.hover)
         {
             self.moving |= !spring.settled();
             spring.step(dt);
+        }
+        for dots in &mut self.dots {
+            self.moving |= dots.step(dt.min(0.1));
         }
         let was = self.open;
         self.open = if is_small(self.view) {
@@ -462,7 +536,7 @@ impl Motion {
     }
 
     pub fn frame<'a>(
-        &self,
+        &'a self,
         model: &'a Model,
         now: f64,
         level: f32,
@@ -489,6 +563,11 @@ impl Motion {
             volume: self.volume.value,
             volume_seen: self.volume_seen.value,
             stats: self.stats.map(|s| s.value / 100.0),
+            known: self.known.map(|s| s.value.clamp(0.0, 1.0)),
+            dots: &self.dots,
+            drives: &self.drives,
+            drives_seen: self.drives_seen.value.clamp(0.0, 1.0),
+            drives_page: self.drives_page.value,
             behind: self.behind.value / 100.0,
             muted: self.muted.value,
             installing: self.installing.value,
@@ -529,6 +608,7 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Gauge;
 
     const FRAME: f32 = 1.0 / 60.0;
 
@@ -632,6 +712,48 @@ mod tests {
         }
         assert_eq!(cpu(&m), 50.0);
         assert!(!m.moving());
+    }
+
+    #[test]
+    fn a_lost_reading_fades_with_its_last_number() {
+        let mut model = Model::default();
+        let mut m = Motion::new(View::System, layout::USUAL);
+        let heat = Gauge::CpuHeat as usize;
+        let mut run = |degrees| {
+            model.stats.sensors.heat.processor = degrees;
+            let before = m.known[heat].value;
+            m.follow(&model, 0.0, None);
+            m.step(FRAME);
+            assert!((m.known[heat].value - before).abs() < 0.2);
+            for _ in 0..90 {
+                m.follow(&model, 0.0, None);
+                m.step(FRAME);
+            }
+            (m.known[heat].value, m.stats[heat].value.round())
+        };
+        run(None);
+        assert_eq!(run(Some(51.0)), (1.0, 51.0));
+        assert_eq!(run(None), (0.0, 51.0));
+        assert_eq!(run(Some(40.0)), (1.0, 40.0));
+    }
+
+    #[test]
+    fn drives_come_and_go_without_a_jump() {
+        let mut model = Model::default();
+        let mut m = Motion::new(View::System, layout::USUAL);
+        for count in [0, 2, 3, 14, 1] {
+            let drive = |i: u64| Drive::new(format!("{i}"), i, 20).unwrap();
+            model.stats.sensors.drives = (0..count).map(drive).collect();
+            for _ in 0..120 {
+                let (was, seen) = (m.drives.len(), m.drives_seen.value);
+                m.follow(&model, 0.0, None);
+                assert!(m.drives.len() == was || m.drives_seen.value < 0.01);
+                m.step(FRAME);
+                assert!(was == 0 || (m.drives_seen.value - seen).abs() < 0.2);
+            }
+            assert_eq!((m.drives.len() as u64, m.drives_seen.value), (count, 1.0));
+            assert!(!m.moving());
+        }
     }
 
     #[test]

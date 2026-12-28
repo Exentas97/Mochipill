@@ -210,39 +210,6 @@ impl Renderer {
         Ok(())
     }
 
-    pub(super) fn system(&self, f: &Frame, p: Rect) -> Result<()> {
-        self.fitted(f, p, |f| {
-            let mut count = 0;
-            for (row, cells) in f.model.system_rows().iter().enumerate() {
-                for (column, cell) in cells.iter().enumerate() {
-                    let start = 0.1 + 0.05 * count as f32;
-                    count += 1;
-                    let t = arrive(f.open, start, start + 0.4);
-                    let o = f.opacity * t;
-                    let r = layout::system_cell(row, column, cells.len() == 1);
-                    let r = slid(r, 14.0 * (1.0 - t));
-                    let (name, value, share) = describe(f, *cell);
-                    let lower = if share < 0.0 { 3.5 } else { 0.0 };
-                    let card = Rect::new(r.x - 9.0, r.y - 5.0, r.w + 18.0, layout::ROW - 5.0);
-                    self.pane(card, 11.0, 0.075, WHITE, o)?;
-                    let at = Rect::new(r.x, r.y + lower, r.w, r.h);
-                    self.text(&name, at, 13.0, NORMAL, LEFT, GREY, o)?;
-                    self.text(&value, at, 13.0, BOLD, RIGHT, WHITE, o)?;
-                    let bar = Rect::new(r.x, r.y + 22.0, r.w, 4.0);
-                    if share >= 0.0 {
-                        self.meter(
-                            bar,
-                            share * arrive(f.open, start, 1.0),
-                            [GOLD, CHAMPAGNE],
-                            o,
-                        )?;
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
-
     pub(super) fn calendar(&self, f: &Frame, p: Rect) -> Result<()> {
         const TURN: f32 = 60.0;
         self.fitted(f, p, |f| {
@@ -453,42 +420,13 @@ pub(super) fn amount(bytes: u64) -> String {
     }
 }
 
-// name, value and how full the bar is, below 0 without one
-pub(super) fn describe(f: &Frame, cell: Fact) -> (String, String, f32) {
-    let [cpu, memory, first, second, down, up, gpu, degrees, charge, zone, fan] = f.stats;
-    let percent = |share: f32| format!("{:.0}%", share * 100.0);
-    let celsius = |share: f32| format!("{:.0}\u{b0}C", share * 100.0);
-    let (name, value, share) = match cell {
-        Fact::Cpu => ("CPU", percent(cpu), cpu),
-        Fact::Memory => ("RAM", percent(memory), memory),
-        Fact::Gpu => ("GPU", percent(gpu), gpu),
-        Fact::GpuHeat => ("GPU heat", celsius(degrees), degrees),
-        Fact::Download => ("Download", speed_text(down), down),
-        Fact::Upload => ("Upload", speed_text(up), up),
-        Fact::Drive(i) => {
-            let drive = &f.model.stats.sensors.drives[i];
-            let free = format!("{} free", amount(drive.free));
-            return (drive.name.clone(), free, [first, second][i]);
+pub(super) fn describe(f: &Frame, fact: Fact) -> (&'static str, String) {
+    match fact {
+        Fact::Cpu => ("CPU", format!("{:.0}%", f.of(Gauge::Cpu) * 100.0)),
+        Fact::Gpu => ("GPU", format!("{:.0}%", f.of(Gauge::Gpu) * 100.0)),
+        Fact::GpuHeat => {
+            let degrees = f.of(Gauge::GpuHeat) * 100.0;
+            ("GPU heat", format!("{degrees:.0}\u{b0}C"))
         }
-        Fact::Battery => {
-            let battery = f.model.battery.unwrap_or_default();
-            let more = match battery.minutes {
-                _ if battery.is_full() => ", fully charged".to_owned(),
-                _ if battery.plugged_in => ", charging".to_owned(),
-                Some(minutes) => format!(", {} left", minutes_text(minutes)),
-                None => String::new(),
-            };
-            ("Battery", percent(charge) + &more, charge)
-        }
-        Fact::ZoneHeat => ("Board heat", celsius(zone), zone),
-        Fact::Fan => {
-            let rpm = (fan * FASTEST_FAN / 10.0).round() * 10.0;
-            ("GPU fan", format!("{rpm:.0} rpm"), fan)
-        }
-        Fact::Uptime => {
-            let minutes = f.model.stats.uptime_minutes;
-            ("Running for", uptime_text(minutes), -1.0)
-        }
-    };
-    (name.to_owned(), value, share)
+    }
 }

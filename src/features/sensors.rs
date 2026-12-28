@@ -20,6 +20,8 @@ pub struct Readings {
     // hertz
     pub speed: Option<f32>,
     pub gpu: Option<f32>,
+    // in bytes
+    pub gpu_memory: Option<u64>,
     pub card: Card,
     pub zone_degrees: Option<f32>,
     pub heat: Heat,
@@ -42,10 +44,10 @@ impl Sensors {
             let (graphics, zones) = (Gpu::open(), Zones::open());
             move |state: &State| {
                 let (moved, hertz, load) = (network.speed(), speed.hertz(), graphics.load());
-                let (card, zone) = (gpu::card(), zones.degrees());
+                let (card, memory, zone) = (gpu::card(), graphics.memory(), zones.degrees());
                 let mut all = state.lock().unwrap();
                 (all.network, all.speed, all.gpu) = (moved, hertz, load);
-                (all.card, all.zone_degrees) = (card, zone);
+                (all.card, all.gpu_memory, all.zone_degrees) = (card, memory, zone);
             }
         });
         // a sleeping disk can take seconds to answer, so it gets its own

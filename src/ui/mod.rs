@@ -1,4 +1,5 @@
 pub mod anim;
+pub mod dots;
 pub mod layout;
 pub mod light;
 pub mod motion;

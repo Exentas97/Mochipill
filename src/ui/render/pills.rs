@@ -210,11 +210,11 @@ impl Renderer {
         let facts = f.model.game_facts();
         for (i, fact) in facts.iter().enumerate() {
             let x = p.x + 17.0 + i as f32 * layout::GAME_CELL;
-            let (name, value, _) = describe(f, *fact);
+            let (name, value) = describe(f, *fact);
             let named = *fact != Fact::GpuHeat;
             if named {
                 let at = Rect::new(x, p.y, 32.0, p.h);
-                self.text(&name, at, 12.5, NORMAL, LEFT, GREY, f.opacity)?;
+                self.text(name, at, 12.5, NORMAL, LEFT, GREY, f.opacity)?;
             }
             let x = if named { x + 32.0 } else { x };
             let at = Rect::new(x, p.y, 42.0, p.h);

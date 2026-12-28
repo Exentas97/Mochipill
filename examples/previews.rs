@@ -64,7 +64,7 @@ fn main() -> Result<()> {
         day: true,
     }));
     model.stats = Stats {
-        charge: 0.15,
+        charge: None,
         uptime_minutes: 1565,
         cpu: 0.23,
         memory: 0.58,
@@ -75,9 +75,9 @@ fn main() -> Result<()> {
             gpu: Some(0.37),
             card: Card {
                 degrees: Some(52.0),
-                fan_rpm: Some(1240.0),
             },
-            zone_degrees: Some(47.0),
+            zone_degrees: None,
+            gpu_memory: None,
             heat: Heat {
                 processor: Some(51.0),
                 case: Some(42.0),
@@ -123,7 +123,7 @@ fn main() -> Result<()> {
         ("note", View::Note, None),
         ("dashboard", View::Dashboard, None),
         ("player", View::Player, None),
-        ("system", View::System, Some(low)),
+        ("system", View::System, None),
         ("calendar", View::Calendar, None),
         ("tools", View::Tools, None),
         ("clipboard", View::Clipboard, None),
@@ -131,6 +131,7 @@ fn main() -> Result<()> {
         // a new one each time, so no text is still fading from the picture before
         let mut renderer = Renderer::new(DPI)?;
         model.battery = battery;
+        model.stats.charge = battery.map(|b| f32::from(b.percent) / 100.0);
         match name {
             "spotify" => model.announce(Service::Spotify, NOW - 1.25),
             "youtube" => model.announce(Service::YouTube, NOW - 2.2),

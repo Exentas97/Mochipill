@@ -1,4 +1,5 @@
 // one file for each thing that is drawn, they all belong to the renderer below
+mod computer;
 mod decor;
 mod events;
 mod glass;
@@ -15,8 +16,8 @@ use crate::features::calendar;
 use crate::features::quotes;
 use crate::features::weather::{Sky, Weather};
 use crate::model::{
-    accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Media, Model,
-    Note, Service, Sign, View, FASTEST_FAN, SHARES, TIMER_STEPS,
+    accent, minutes_text, speed_text, track_time, uptime_text, Art, Battery, Fact, Gauge, Media,
+    Model, Note, Service, Sign, View, GAUGES, TIMER_STEPS,
 };
 use crate::model::{CANCEL, CLEAR, LOCK, RESTART, SLEEP, SURE};
 use crate::platform::draw::{
@@ -43,9 +44,10 @@ use crate::season::visit;
 use crate::season::Season;
 use crate::settings::ClockStyle;
 use crate::ui::anim::{arrive, ease};
+use crate::ui::dots::Dots;
 use crate::ui::layout::{self, Control, Rect, CANVAS_H, CANVAS_W};
 use crate::ui::light;
-use crate::ui::motion::{CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
+use crate::ui::motion::{Shown, CLEARED, HOVERS, PAGE, TABS, UPDATE, VOLUME};
 use crate::ui::scene::{random, Scene};
 use crate::ui::water::{self, Water};
 
@@ -143,8 +145,14 @@ pub struct Frame<'a> {
     pub paused: f32,
     pub volume: f32,
     pub volume_seen: f32,
-    // see Stats::shares
-    pub stats: [f32; SHARES],
+    // see Gauge
+    pub stats: [f32; GAUGES],
+    pub known: [f32; GAUGES],
+    pub dots: &'a [Dots; 3],
+    pub drives: &'a [Shown],
+    pub drives_seen: f32,
+    // sits between two while the card turns
+    pub drives_page: f32,
     pub behind: f32,
     pub muted: f32,
     pub installing: f32,
@@ -188,6 +196,17 @@ pub struct Frame<'a> {
     pub time: &'a str,
     pub date: &'a str,
     pub pointer: Option<(f32, f32)>,
+}
+
+impl Frame<'_> {
+    fn of(&self, gauge: Gauge) -> f32 {
+        self.stats[gauge as usize]
+    }
+
+    // how visible it is
+    fn seen(&self, gauge: Gauge) -> f32 {
+        self.known[gauge as usize]
+    }
 }
 
 type Face = (PCWSTR, DWRITE_FONT_WEIGHT);

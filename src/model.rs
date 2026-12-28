@@ -174,55 +174,71 @@ pub struct Stats {
     // all of it, in bytes
     pub memory_size: u64,
     pub sensors: Readings,
-    pub charge: f32,
+    // of the battery, if there is one
+    pub charge: Option<f32>,
     // since windows started
     pub uptime_minutes: u64,
 }
 
+// what the bar in games can show
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fact {
     Cpu,
-    Memory,
     Gpu,
     GpuHeat,
-    Drive(usize),
-    Download,
-    Upload,
-    Battery,
-    Uptime,
-    ZoneHeat,
-    Fan,
 }
 
-pub const SHARES: usize = 11;
+// everything that glides from one reading to the next
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gauge {
+    Cpu,
+    Memory,
+    Down,
+    Up,
+    Charge,
+    Gpu,
+    GpuHeat,
+    GpuMemory,
+    CpuHeat,
+    CpuSpeed,
+    CaseHeat,
+    BoardHeat,
+}
+
+pub const GAUGES: usize = 12;
+pub const MOST_MEMORY: f32 = (128u64 << 30) as f32;
 
 impl Stats {
-    // everything that is drawn as a bar
-    pub fn shares(&self) -> [f32; SHARES] {
-        let used = |i: usize| self.sensors.drives.get(i).map_or(0.0, |d| d.used);
-        let [down, up] = self.sensors.network.map(speed_share);
-        let gpu = self.sensors.gpu.unwrap_or(0.0);
-        let zone = self.sensors.zone_degrees.unwrap_or(0.0) / 100.0;
-        let fan = self.sensors.card.fan_rpm.unwrap_or(0.0) / FASTEST_FAN;
-        let degrees = self.sensors.card.degrees.unwrap_or(0.0) / 100.0;
+    // in the order above, all from 0 to 1. none if it is not known, or if there is
+    // something better to show in its place
+    pub fn gauges(&self) -> [Option<f32>; GAUGES] {
+        let sensors = &self.sensors;
+        let [down, up] = sensors.network.map(|bytes| Some(speed_share(bytes)));
+        let heat = |degrees: Option<f32>| degrees.map(|d| d / 100.0);
+        let card = heat(sensors.card.degrees);
+        let memory = sensors.gpu_memory.map(|bytes| bytes as f32 / MOST_MEMORY);
+        let processor = heat(sensors.heat.processor);
+        let speed = sensors.speed.map(|hertz| hertz / 1e10);
+        let case = heat(sensors.heat.case);
+        let board = heat(sensors.zone_degrees);
         [
-            self.cpu,
-            self.memory,
-            used(0),
-            used(1),
+            Some(self.cpu),
+            Some(self.memory),
             down,
             up,
-            gpu,
-            degrees,
             self.charge,
-            zone,
-            fan,
+            sensors.gpu,
+            card,
+            memory.filter(|_| card.is_none()),
+            processor,
+            speed.filter(|_| processor.is_none()),
+            case,
+            board.filter(|_| case.is_none()),
         ]
     }
 }
 
 // a gigabit fills the bar, and slow connections still show something
-pub const FASTEST_FAN: f32 = 4000.0;
 const GIGABIT: f32 = 125_000_000.0;
 
 fn speed_share(bytes: f32) -> f32 {
@@ -426,6 +442,8 @@ pub struct Model {
     hour: Option<i32>,
     // months away from this one
     pub month: i32,
+    // of the storage card
+    drives_page: usize,
     pub timer: Timer,
     // the timer just ended
     pub ring: bool,
@@ -598,6 +616,7 @@ impl Model {
             self.expanded = false;
             self.page = None;
             self.month = 0;
+            self.drives_page = 0;
             self.asks_restart = false;
         }
         if now >= self.clips_gone_at {
@@ -640,7 +659,6 @@ impl Model {
         Room {
             clock: layout::USUAL.clock + battery + seconds,
             note: self.note_width.unwrap_or(layout::USUAL.note),
-            rows: self.system_rows().len() as f32,
             clips: self.clips.len() as f32,
             home: weather + quote + event,
             game: self.game_width(),
@@ -663,23 +681,14 @@ impl Model {
         [Some(Fact::Cpu), gpu, heat].into_iter().flatten().collect()
     }
 
-    pub fn system_rows(&self) -> Vec<Vec<Fact>> {
-        let sensors = &self.stats.sensors;
-        let gpu = sensors.gpu.map(|_| Fact::Gpu);
-        let heat = sensors.card.degrees.map(|_| Fact::GpuHeat);
-        let zone = sensors.zone_degrees.map(|_| Fact::ZoneHeat);
-        let fan = sensors.card.fan_rpm.map(|_| Fact::Fan);
-        let drives = 0..sensors.drives.len().min(2);
-        let rows = [
-            vec![Fact::Cpu, Fact::Memory],
-            gpu.into_iter().chain(heat).collect(),
-            drives.map(Fact::Drive).collect(),
-            vec![Fact::Download, Fact::Upload],
-            self.battery.map(|_| Fact::Battery).into_iter().collect(),
-            zone.into_iter().chain(fan).collect(),
-            vec![Fact::Uptime],
-        ];
-        rows.into_iter().filter(|r| !r.is_empty()).collect()
+    pub fn drives_pages(&self) -> usize {
+        let drives = self.stats.sensors.drives.len();
+        drives.div_ceil(layout::DRIVES).max(1)
+    }
+
+    // a drive can go away while its page is open
+    pub fn drives_page(&self) -> usize {
+        self.drives_page.min(self.drives_pages() - 1)
     }
 
     pub fn tell(&mut self, note: Note, seconds: f64, now: f64) {
@@ -764,6 +773,14 @@ impl Model {
     pub fn spots(&self) -> Vec<(usize, Rect)> {
         let rects = match self.view() {
             View::Calendar => layout::month_arrows().to_vec(),
+            View::System if self.drives_pages() > 1 => {
+                let gone = if self.stats.sensors.gpu.is_some() {
+                    0.0
+                } else {
+                    1.0
+                };
+                vec![layout::storage_card(gone)]
+            }
             View::Call => layout::call_buttons().to_vec(),
             View::Clipboard if !self.clips.is_empty() => {
                 let rows = (0..self.clips.len()).map(layout::clip_row).enumerate();
@@ -797,6 +814,7 @@ impl Model {
             (View::Call, 0) => self.reply = Some(Reply::Answer),
             (View::Call, _) => self.reply = Some(Reply::Decline),
             (View::Calendar, _) => self.month += [-1, 1][spot],
+            (View::System, _) => self.drives_page = (self.drives_page() + 1) % self.drives_pages(),
             (View::Clipboard, CLEAR) => {
                 self.clips_going = std::mem::take(&mut self.clips);
                 self.clips_gone_at = now + CLIPS_FADE;
@@ -1401,15 +1419,43 @@ mod tests {
     }
 
     #[test]
-    fn system_page_only_has_rows_for_what_is_there() {
+    fn better_readings_take_the_place_of_others() {
+        let mut stats = Stats::default();
+        stats.sensors.speed = Some(4.1e9);
+        stats.sensors.zone_degrees = Some(40.0);
+        let known = |stats: &Stats, gauge: Gauge| stats.gauges()[gauge as usize].is_some();
+        assert!(known(&stats, Gauge::CpuSpeed) && known(&stats, Gauge::BoardHeat));
+        assert!(!known(&stats, Gauge::Gpu) && !known(&stats, Gauge::Charge));
+        stats.sensors.heat.processor = Some(51.0);
+        stats.sensors.heat.case = Some(42.0);
+        assert!(!known(&stats, Gauge::CpuSpeed) && !known(&stats, Gauge::BoardHeat));
+        assert!(known(&stats, Gauge::CpuHeat) && known(&stats, Gauge::CaseHeat));
+        assert_eq!(Gauge::BoardHeat as usize + 1, GAUGES);
+    }
+
+    #[test]
+    fn many_drives_have_pages() {
         let mut m = Model::default();
-        assert_eq!(m.system_rows().len(), 3);
-        m.battery = Some(Battery::default());
-        m.stats.sensors.gpu = Some(0.4);
-        let rows = m.system_rows();
-        assert_eq!(rows[1], [Fact::Gpu]);
-        assert_eq!(rows[3], [Fact::Battery]);
-        assert_eq!(m.room().rows, 5.0);
+        m.turn_to(View::System);
+        m.expand();
+        let plug = |m: &mut Model, count: usize| {
+            let drive = |i| Drive::new(format!("{i}"), 1, 2).unwrap();
+            m.stats.sensors.drives = (0..count).map(drive).collect();
+        };
+        plug(&mut m, 6);
+        assert_eq!((m.drives_pages(), m.spots().len()), (1, 0));
+        plug(&mut m, 14);
+        assert_eq!((m.view(), m.drives_pages()), (View::System, 3));
+        let card = layout::storage_card(1.0);
+        let spot = m.spot_at((card.center_x(), card.y + 9.0)).unwrap();
+        for page in [1, 2, 0, 1, 2] {
+            m.press(spot, 0.0);
+            assert_eq!(m.drives_page(), page);
+        }
+        plug(&mut m, 7);
+        assert_eq!(m.drives_page(), 1, "the last page went away");
+        plug(&mut m, 0);
+        assert_eq!(m.drives_page(), 0);
     }
 
     #[test]

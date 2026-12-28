@@ -72,16 +72,38 @@ impl Drop for Counter {
     }
 }
 
-pub struct Gpu(Option<Counter>);
+pub struct Gpu {
+    engines: Option<Counter>,
+    // its own, then what it borrows
+    memory: [Option<Counter>; 2],
+}
 
 impl Gpu {
     pub fn open() -> Self {
-        Self(Counter::new(w!("\\GPU Engine(*)\\Utilization Percentage")))
+        Self {
+            engines: Counter::new(w!("\\GPU Engine(*)\\Utilization Percentage")),
+            memory: [
+                Counter::new(w!("\\GPU Adapter Memory(*)\\Dedicated Usage")),
+                Counter::new(w!("\\GPU Adapter Memory(*)\\Shared Usage")),
+            ],
+        }
     }
 
     pub fn load(&self) -> Option<f32> {
-        let engines = self.0.as_ref()?.read();
+        let engines = self.engines.as_ref()?.read();
         (!engines.is_empty()).then(|| busiest(&engines))
+    }
+
+    // in bytes, of the card that uses the most
+    pub fn memory(&self) -> Option<u64> {
+        let mut cards: HashMap<String, f64> = HashMap::new();
+        for counter in self.memory.iter().flatten() {
+            for (name, bytes) in counter.read() {
+                *cards.entry(name).or_default() += bytes;
+            }
+        }
+        let most = cards.into_values().fold(0.0, f64::max);
+        (most > 0.0).then_some(most as u64)
     }
 }
 
@@ -100,7 +122,6 @@ fn busiest(rows: &[(String, f64)]) -> f32 {
 pub struct Card {
     // celsius, of the hottest one
     pub degrees: Option<f32>,
-    pub fan_rpm: Option<f32>,
 }
 
 pub fn card() -> Card {
@@ -130,10 +151,6 @@ pub fn card() -> Card {
             if known && data.Temperature > 0 {
                 let degrees = data.Temperature as f32 / 10.0;
                 card.degrees = Some(card.degrees.unwrap_or(0.0).max(degrees));
-            }
-            if known && data.FanRPM > 0 {
-                let rpm = data.FanRPM as f32;
-                card.fan_rpm = Some(card.fan_rpm.unwrap_or(0.0).max(rpm));
             }
         }
     }
@@ -211,7 +228,10 @@ mod tests {
         let (load, degrees) = (gpu.load(), card().degrees);
         let zone = Zones::open().degrees();
         println!("zone {zone:?}, card {:?}", card());
-        println!("load {load:?}, {degrees:?} degrees");
+        println!(
+            "load {load:?}, {degrees:?} degrees, {:?} bytes",
+            gpu.memory()
+        );
         assert!(load.map_or(true, |l| (0.0..=1.0).contains(&l)));
         assert!(degrees.map_or(true, |d| (1.0..150.0).contains(&d)));
     }
