@@ -184,11 +184,16 @@ impl<M: Calls> Board<M> {
     }
 
     fn embedded(&self, place: u16) -> Option<f32> {
+        const MONITORING: u16 = 0x180;
         let read = |place: u16| {
             self.port.write(self.base + 4, 0xff)?;
             self.port.write(self.base + 4, (place >> 8) as u8)?;
             self.plain(place as u8)
         };
+        let on = read(MONITORING)?;
+        if on & 0x80 == 0 {
+            self.port.write(self.base + 6, on | 0x80)?;
+        }
         let half = f32::from(read(place + 1)? >> 7) * 0.5;
         Some(whole(read(place)?) + half)
     }
@@ -350,7 +355,9 @@ mod tests {
                 5 => self.now.place = value,
                 6 if self.now.place == 0x4e && !embedded => self.now.bank = value,
                 6 => {
-                    self.cells.insert(self.now.place.into(), value);
+                    let high = if embedded { self.now.page } else { 0 };
+                    let cell = u16::from_be_bytes([high, self.now.place]);
+                    self.cells.insert(cell, value);
                 }
                 _ => return None,
             }
@@ -366,7 +373,8 @@ mod tests {
                 _ => self.now.bank,
             };
             let cell = u16::from_be_bytes([high, self.now.place]);
-            let locked = self.lock & 0x10 != 0;
+            let off = self.cells.get(&0x180).is_some_and(|on| on & 0x80 == 0);
+            let locked = self.lock & 0x10 != 0 || off && cell != 0x180;
             let value = self.cells.get(&cell).filter(|_| !locked);
             Some(value.copied().unwrap_or(0xff))
         }
@@ -455,6 +463,8 @@ mod tests {
         assert_eq!((heat.processor, heat.case), (Some(47.0), Some(42.5)));
         assert_eq!(case(chip(0xd592, 0, &cells), MSI), Some(42.5));
         assert_eq!(case(chip(0xd592, 0, &cells), "Intel Corporation"), None);
+        let asleep = [(0x180, 0x01), (0x102, 42), (0x103, 0)];
+        assert_eq!(case(chip(0xd592, 0, &asleep), MSI), Some(42.0));
     }
 
     #[test]
