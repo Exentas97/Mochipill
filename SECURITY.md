@@ -16,6 +16,17 @@ Fixes are made for the latest release only.
     match the checksum published with it.
   - Once you choose a city, it asks Open-Meteo for the weather there.
   - On Linux, some players give a web address for the album cover, which it loads.
+- On Windows, the installer adds two more things in places only administrators can
+  change. Windows asks first, and the rest works without them:
+  - PawnIO, a signed driver, exactly as its author publishes it. The build checks its
+    SHA-256.
+  - The service `MochipillHeat`. It runs as the system account, because the driver only
+    listens to administrators, but without most of that account's rights. It has no
+    network code. It reads the temperature of the processor and of the board's sensor
+    chip. To reach the sensors it selects them on the chip, and on some chips it switches
+    monitoring on first. It never changes fans, voltages or speeds. Other programs of
+    people at the computer can read these temperatures too, and ask for new ones,
+    nothing else.
 - On Windows, while the pill is open, it asks LibreHardwareMonitor on your own computer
   (`127.0.0.1:8085`) for temperatures, and looks for the shared memory of HWiNFO, Core
   Temp, AIDA64 and MSI Afterburner. It only reads, and nothing is sent anywhere.

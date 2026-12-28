@@ -51,5 +51,11 @@ gh run download <run id> -n release -D release
 gh release create v0.2.0 --verify-tag --notes-file notes.md release/*
 ```
 
+The files include `mochipill-third-party-source.zip`. The license of the PawnIO driver
+asks for its source next to the installer, so always publish it too.
+
+If you change the service in `src/windows/helper/`, raise `$heat` in
+`installer/build.ps1`. Updates only replace the service when that number is new.
+
 Every push also builds a test installer. Download `mochipill-test-build` from the
 run on the Actions page to try it before releasing.

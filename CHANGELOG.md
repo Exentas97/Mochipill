@@ -8,8 +8,10 @@ Notable changes to this project. The format follows
 
 ### Added
 
-- CPU heat and case heat on the system page. On Windows they come from
-  LibreHardwareMonitor, HWiNFO, Core Temp, AIDA64 or MSI Afterburner if one is running.
+- CPU heat and case heat on the system page. On Windows, the installer
+  adds a small service and the signed PawnIO driver for this, and asks for an
+  administrator once. No other program is needed, but if LibreHardwareMonitor, HWiNFO,
+  Core Temp, AIDA64 or MSI Afterburner is running, that works too.
 - Every drive is shown, not only the first two. With more than six, click the card to
   see the rest. A drive that is almost full turns red.
 - The speed of the CPU, and how much memory is in use.

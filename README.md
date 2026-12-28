@@ -37,7 +37,8 @@ Get Mochipill from the
 [latest release](https://github.com/Exentas97/Mochipill/releases/latest):
 
 - **`mochipill-setup.exe`** (from v0.2.0) installs it for your account, with a
-  Start menu shortcut and an uninstaller. No administrator rights needed.
+  Start menu shortcut and an uninstaller. No administrator rights needed, except for
+  CPU and case heat.
 - **`mochipill.exe`** is the portable version. Just run it.
 
 The Windows files are not code-signed, so Windows SmartScreen may show a warning the
@@ -72,18 +73,24 @@ It starts by itself the next time you sign in. On other distributions, make
 
 ### CPU and case heat on Windows
 
-Windows does not tell apps how warm the CPU and the inside of the case are. If one of
-these programs is running, Mochipill reads it from there:
+Windows only lets a driver read these two, so the installer brings everything that is
+needed:
 
-- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
-  (free and open source), after you turn on *Options > Remote Web Server > Run*. Keep
-  the port at 8085, and choose 127.0.0.1 as the interface so that only your own
-  computer can see it.
-- HWiNFO with *Shared Memory Support* turned on, Core Temp, AIDA64 with shared memory,
-  or MSI Afterburner. The last one and Core Temp only know the CPU.
+- [PawnIO](https://pawnio.eu), a signed open source driver,
+- a small service that asks it for the temperatures while the pill is open. The pill
+  itself never gets administrator rights.
 
-Without one, the page shows the speed of the CPU instead and leaves the case out. Which
-sensors there are depends on the motherboard. On Linux no other program is needed.
+Windows asks for an administrator once. If you say no, Mochipill still works, just without
+these two. The anti-cheat of some games may not like sensor drivers. If that happens,
+remove *Mochipill CPU and case heat* and *PawnIO* in Windows Settings. Updates do not
+bring them back.
+
+CPU heat works on Intel and on AMD Ryzen. Case heat depends on the motherboard. What is
+not known stays hidden, and the speed of the CPU is shown instead of its heat.
+
+If LibreHardwareMonitor (with its web server on), HWiNFO (with shared memory on), Core
+Temp, AIDA64 or MSI Afterburner is already running, Mochipill can use that instead. On
+Linux nothing has to be installed.
 
 ## Build
 
@@ -122,6 +129,7 @@ package, after `rustup target add x86_64-unknown-linux-musl`.
 | `src/season/` | Decorations for Christmas, New Year and Eid |
 | `src/windows/` | Window, drawing, music, sound, notifications and so on, for Windows |
 | `src/linux/` | The same modules for Linux, with X11, D-Bus and its own drawing |
+| `src/windows/helper/` | The service that reads CPU and case heat, its own small program |
 | `installer/` | Makes the Windows installer and the Ubuntu package |
 | `tests/`, `examples/` | Scripts that use the app like a person, and the pictures for this page |
 
