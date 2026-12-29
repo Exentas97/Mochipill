@@ -145,6 +145,9 @@ impl Renderer {
             [(0.13, 0.55, 0.3), (0.2, 0.85, 0.5), (0.29, 1.25, 0.8)];
         // comes after the glass, and goes before it
         let o = ease((f.winter - 0.4) / 0.6);
+        if f.model.new_year_picture() {
+            return Ok(());
+        }
         let Some(picture) = self.winter.as_ref().filter(|_| o > 0.0) else {
             return Ok(());
         };
@@ -198,7 +201,9 @@ impl Renderer {
         self.fill_with(pill, radius, &self.fade_between(&shades, down, solid)?);
         self.inside(pill, radius, || {
             let flakes = self.brush(FLAKE, 1.0)?;
-            for i in 0..16 {
+            // none on new year's day
+            let count = if f.model.new_year_picture() { 0 } else { 16 };
+            for i in 0..count {
                 let t = self.turn(0.05 + 0.04 * random(i + 1100), random(i + 1200));
                 let x = pill.x + pill.w * random(i + 1300) + (t * 9.0 + i as f32).sin() * 4.0;
                 unsafe { flakes.SetOpacity(0.3 * o * (t * 6.0).min(1.0) * (1.0 - t)) };
