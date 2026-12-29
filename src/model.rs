@@ -864,10 +864,15 @@ impl Model {
         on.then(|| Event::on(self.today)).flatten()
     }
 
-    // the picture takes the place of the snowman, but not of the fireworks
+    // the picture takes the place of the snowman, but not of the countdown;
+    // new year's day has a picture of its own, on every system
     pub fn winter_picture(&self) -> bool {
-        let fireworks = matches!(self.event(), Some(Event::Countdown | Event::NewYear));
-        cfg!(windows) && self.frosty() && !fireworks
+        self.new_year_picture()
+            || cfg!(windows) && self.frosty() && self.event() != Some(Event::Countdown)
+    }
+
+    pub fn new_year_picture(&self) -> bool {
+        self.event() == Some(Event::NewYear)
     }
 
     // snow is falling on the small pill
@@ -913,7 +918,10 @@ impl Model {
             return Some(Scene::Snow);
         }
         let weather = self.weather.filter(|_| self.settings.effects);
-        weather.and_then(Scene::of)
+        let scene = weather.and_then(Scene::of);
+        scene.filter(|scene| {
+            !(self.new_year_picture() && *scene == Scene::Snow && !layout::is_small(self.view()))
+        })
     }
 
     pub fn weather_text(&self) -> String {
