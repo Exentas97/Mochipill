@@ -3,6 +3,7 @@ mod computer;
 mod decor;
 mod events;
 mod glass;
+mod newyear;
 mod pages;
 mod paint;
 mod pills;
@@ -255,6 +256,7 @@ pub struct Renderer {
     heap: frost::Heap,
     #[cfg(windows)]
     winter: Option<ID2D1Bitmap>,
+    newyear: Option<ID2D1Bitmap>,
     title_scroll: Cell<f32>,
     title_overflow: Cell<f32>,
     // instead of the usual font, while drawing the clock
@@ -291,6 +293,7 @@ impl Renderer {
             heap: frost::Heap::default(),
             #[cfg(windows)]
             winter: None,
+            newyear: None,
             title_scroll: Cell::new(0.0),
             title_overflow: Cell::new(0.0),
             face: Cell::new(None),
@@ -341,6 +344,9 @@ impl Renderer {
         if self.grain.is_none() {
             self.grain = Some(self.canvas.bitmap(GRAIN, GRAIN, &grain())?);
         }
+        if self.newyear.is_none() && frame.model.new_year_picture() {
+            self.newyear = Some(self.new_year_banner()?);
+        }
         #[cfg(windows)]
         if self.winter.is_none() && frame.model.winter_picture() {
             // a jpeg and its mask are far smaller than one png
@@ -375,6 +381,7 @@ impl Renderer {
         self.glow(f, pill, radius)?;
         self.corner(f, pill, radius)?;
         self.winter_glass(f, pill, radius)?;
+        self.new_year(f, pill, radius)?;
         #[cfg(windows)]
         self.winter(f, pill, radius)?;
         if f.view != View::Connected {
