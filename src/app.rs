@@ -352,7 +352,7 @@ impl App {
         if time != self.time {
             self.time = time;
             self.date = system::date_text();
-            self.model.set_today(system::today(), now);
+            self.model.set_today(today(), now);
             let (hour, minute) = system::hour_and_minute();
             self.model.daylight = hour as f32 + minute as f32 / 60.0;
             let time = system::time_text(self.model.settings.hours, false);
@@ -514,5 +514,20 @@ impl App {
         let seen = self.shown.value.clamp(0.0, 1.0);
         self.window
             .present(self.renderer.canvas(), self.felt(), hidden, seen)
+    }
+}
+
+// MOCHIPILL_DATE=2027-01-01 shows that day's decorations, in test builds only
+fn today() -> island::features::calendar::Day {
+    let asked = std::env::var("MOCHIPILL_DATE").ok();
+    let asked = asked.filter(|_| cfg!(debug_assertions));
+    let parts: Vec<i32> = asked
+        .iter()
+        .flat_map(|date| date.split('-'))
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    match parts[..] {
+        [year, month, day] => island::features::calendar::Day { year, month, day },
+        _ => system::today(),
     }
 }
